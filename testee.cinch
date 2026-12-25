@@ -1,0 +1,100 @@
+-- | The program conformance/judge.py asks: it reads inputs from stdin until it ends, each a
+-- big-endian `u32` length and that many bytes, and answers each on stdout with
+--
+-- - three bytes: what `well-formed`, `decode` and `decode-deterministic` say, 0 for accepted or
+--   the refusal's number (cbor/item, `error-code`);
+-- - a big-endian `u32` length and the bytes `encode` writes for the decoded item, none when
+--   `decode` refused.
+--
+-- Run by `run.py conformance` (steps/conformance.sh). Its framing follows cinch-protobuf's
+-- testee.cinch.
+
+import data/bytes as bytes
+import data/core
+import data/path as path
+import data/result
+import effect/file
+import cbor/access
+import cbor/decode
+import cbor/encode
+import cbor/item
+
+-- | Exactly `n` bytes from `f` into `out` from `at`, read as they arrive; False
+-- when the input ends first. `k` bounds the reads.
+#[decreases(k)]
+read-exact: File -> Bytes -> I64 -> I64 -> Nat -> [IO] Bool
+read-exact f out at n k =
+  if eq-i64 at n then True
+    else if k == 0 then False
+    else do
+      got <- file/read f (wrapping-i64-to-u64 (wrapping-sub-i64 n at))
+      case got of
+        Err _ -> False
+        Ok b ->
+          let m = bytes/len-i64 b in
+          if eq-i64 m 0 then False
+            else do
+              let _ = copy-bytes out at b 0 m
+              read-exact f out (wrapping-add-i64 at m) n (k - 1)
+
+well-code: Bytes -> I64
+well-code b = case well-formed default-limits b of
+  Ok _ -> 0
+  Err e -> error-code e
+
+deterministic-code: Bytes -> I64
+deterministic-code b = case decode-deterministic default-limits b of
+  Ok _ -> 0
+  Err e -> error-code e
+
+-- | The answer to input `b`.
+answer: Bytes -> Bytes
+answer b = case decode default-limits b of
+  Err e -> frame b (error-code e) (bytes/new 0)
+  Ok x -> case encode x of
+    Err e -> frame b (wrapping-add-i64 100 (error-code e)) (bytes/new 0)
+    Ok w -> frame b 0 w
+
+frame: Bytes -> I64 -> Bytes -> Bytes
+frame b code w =
+  let n = bytes/len-i64 w in
+  let out = bytes/new (nat-of (wrapping-add-i64 7 n)) in
+  let _ = store-u8 out 0 (well-code b) in
+  let _ = store-u8 out 1 code in
+  let _ = store-u8 out 2 (deterministic-code b) in
+  let _ = store-u8 out 3 (wrapping-shr-i64 n 24) in
+  let _ = store-u8 out 4 (wrapping-shr-i64 n 16) in
+  let _ = store-u8 out 5 (wrapping-shr-i64 n 8) in
+  let _ = store-u8 out 6 n in
+  let _ = copy-bytes out 7 w 0 n in
+  out
+
+-- | Answer inputs until they end; `k` bounds them.
+#[decreases(k)]
+serve: File -> File -> Nat -> [IO] Int
+serve input output k =
+  if k == 0 then 0
+    else do
+      let head = bytes/new 4
+      ok <- read-exact input head 0 4 64
+      if not ok then 0
+        else do
+          let n = load-be32 head 0
+          let b = bytes/new (nat-of n)
+          got <- read-exact input b 0 n 1048576
+          if not got then 1
+            else do
+              wrote <- file/write output (answer b)
+              case wrote of
+                Err _ -> 2
+                Ok _ -> serve input output (k - 1)
+
+main: [IO] Int
+main = do
+  input <- file/open (path/from-string "/dev/stdin")
+  output <- file/open-flags (path/from-string "/dev/stdout") open-flag-write 0
+  case input of
+    Err _ -> 4
+    Ok i -> case output of
+      Err _ -> 5
+      Ok o -> serve i o 1000000000

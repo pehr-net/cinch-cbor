@@ -1,0 +1,126 @@
+-- | A CBOR data item (RFC 8949, section 2) and the reasons one is refused.
+
+import data/bytes as bytes
+import data/core
+import data/string as string
+
+export Item (..), Pair (..), CborError (..), error-code, error-of, error-text
+export from-i64, to-i64, text-item, bytes-item, bool-item, null-item
+
+-- | An item. `Uint n` is the number n and `Nint n` is -1 - n, with n unsigned: the `I64` that
+-- has its 64 bits. `Bin src from n` and `Text src from n` are the `n` bytes of `src` from
+-- `from`, a span of the input when the item was decoded from one piece. `Simple` holds the
+-- value's number: 20 false, 21 true, 22 null, 23 undefined. `Float` holds the bits of the
+-- binary64 value equal to the float, whatever width it came in.
+data Item
+  | Uint I64
+  | Nint I64
+  | Bin Bytes I64 I64
+  | Text Bytes I64 I64
+  | Arr (List Item)
+  | Map (List Pair)
+  | Tag I64 Item
+  | Simple I64
+  | Float I64
+
+-- | A map's key and its value.
+data Pair = { pkey: Item, pval: Item }
+
+-- | Why bytes, or an item to encode, were refused.
+data CborError
+  | Truncated
+  | TrailingBytes
+  | ReservedInfo
+  | BadIndefinite
+  | BadChunk
+  | UnexpectedBreak
+  | OddMap
+  | BadSimple
+  | BadUtf8
+  | DuplicateKey
+  | TooDeep
+  | TooManyItems
+  | TooLarge
+  | NotDeterministic
+
+-- | The number each refusal goes by outside Cinch (cinch-cbor.cinch); 1 to 14.
+error-code: CborError -> I64
+error-code e = case e of
+  Truncated -> 1
+  TrailingBytes -> 2
+  ReservedInfo -> 3
+  BadIndefinite -> 4
+  BadChunk -> 5
+  UnexpectedBreak -> 6
+  OddMap -> 7
+  BadSimple -> 8
+  BadUtf8 -> 9
+  DuplicateKey -> 10
+  TooDeep -> 11
+  TooManyItems -> 12
+  TooLarge -> 13
+  NotDeterministic -> 14
+
+-- | The refusal with number `n`; any other number reads as `Truncated`.
+error-of: I64 -> CborError
+error-of n =
+  if n == 2 then TrailingBytes
+    else if n == 3 then ReservedInfo
+    else if n == 4 then BadIndefinite
+    else if n == 5 then BadChunk
+    else if n == 6 then UnexpectedBreak
+    else if n == 7 then OddMap
+    else if n == 8 then BadSimple
+    else if n == 9 then BadUtf8
+    else if n == 10 then DuplicateKey
+    else if n == 11 then TooDeep
+    else if n == 12 then TooManyItems
+    else if n == 13 then TooLarge
+    else if n == 14 then NotDeterministic
+    else Truncated
+
+error-text: CborError -> String
+error-text e = case e of
+  Truncated -> "the input ends early"
+  TrailingBytes -> "bytes are left after the item"
+  ReservedInfo -> "additional information 28 to 30 is reserved"
+  BadIndefinite -> "an integer or a tag cannot have an indefinite length"
+  BadChunk -> "a string of indefinite length holds something other than strings of its own type"
+  UnexpectedBreak -> "a break outside an item of indefinite length"
+  OddMap -> "a map ends after a key"
+  BadSimple -> "a simple value below 32 in two bytes, or one that has no encoding"
+  BadUtf8 -> "a text string is not UTF-8"
+  DuplicateKey -> "a map has the same key twice"
+  TooDeep -> "nested deeper than the limit"
+  TooManyItems -> "more items than the limit"
+  TooLarge -> "larger than the limit"
+  NotDeterministic -> "not the deterministic encoding of its item"
+
+-- | The integer `x`.
+from-i64: I64 -> Item
+from-i64 x = if x < 0 then Nint (wrapping-sub-i64 (-1) x) else Uint x
+
+-- | An integer item as an `I64`, when it is one and fits.
+to-i64: Item -> Option I64
+to-i64 x = case x of
+  Uint n -> if n < 0 then None else Some n
+  Nint n -> if n < 0 then None else Some (wrapping-sub-i64 (-1) n)
+  Bin _ _ _ -> None
+  Text _ _ _ -> None
+  Arr _ -> None
+  Map _ -> None
+  Tag _ _ -> None
+  Simple _ -> None
+  Float _ -> None
+
+bytes-item: Bytes -> Item
+bytes-item b = Bin b 0 (bytes/len-i64 b)
+
+text-item: String -> Item
+text-item s = let b = string/to-bytes s in Text b 0 (bytes/len-i64 b)
+
+bool-item: Bool -> Item
+bool-item x = Simple (if x then 21 else 20)
+
+null-item: Item
+null-item = Simple 22

@@ -1,0 +1,215 @@
+-- | The library's own tests: each refusal by its name, each limit at its edge, the
+-- deterministic form, items built by hand, and every binary16 value there and back. The RFC's
+-- examples and the comparison with cbor2 are the conformance step's (conformance/judge.py).
+
+import data/bytes as bytes
+import data/core
+import data/list as list
+import data/option as option
+import data/result
+import data/string as string
+import cbor/access
+import cbor/decode
+import cbor/encode
+import cbor/head
+import cbor/item
+import tests/check
+
+export cbor-tests
+
+-- | What `decode` says of the bytes `h` names under `lim`: 0, or the refusal's number.
+code-under: Limits -> String -> I64
+code-under lim h = case decode lim (unhex h) of
+  Ok _ -> 0
+  Err e -> error-code e
+
+well-under: Limits -> String -> I64
+well-under lim h = case well-formed lim (unhex h) of
+  Ok _ -> 0
+  Err e -> error-code e
+
+strict-code: String -> I64
+strict-code h = case decode-deterministic default-limits (unhex h) of
+  Ok _ -> 0
+  Err e -> error-code e
+
+encoded: Item -> String
+encoded x = case encode x of
+  Ok w -> hex w
+  Err e -> error-text e
+
+-- | The bytes `h` names, decoded and written deterministically.
+again: String -> String
+again h = case decode default-limits (unhex h) of
+  Ok x -> encoded x
+  Err e -> error-text e
+
+-- | `h` is refused with number `n`, by `decode` and by `well-formed`.
+refused: String -> I64 -> Outcome
+refused h n = outcome (string/concat "refused " h)
+  (Cons (expect-i64 "decode" (code-under default-limits h) n)
+  (Cons (expect-i64 "well-formed" (well-under default-limits h) n) Nil))
+
+-- | `h` is well-formed, and `decode` refuses it with number `n`.
+invalid: String -> I64 -> Outcome
+invalid h n = outcome (string/concat "invalid " h)
+  (Cons (expect-i64 "decode" (code-under default-limits h) n)
+  (Cons (expect-i64 "well-formed" (well-under default-limits h) 0) Nil))
+
+-- | `h` decodes, its deterministic form is `want`, and only `want` is taken as deterministic.
+becomes: String -> String -> Outcome
+becomes h want = outcome (string/concat "becomes " h)
+  (Cons (expect-i64 "well-formed" (well-under default-limits h) 0)
+  (Cons (expect-text "encode" (again h) want)
+  (Cons (expect-i64 "want is deterministic" (strict-code want) 0)
+  (Cons (expect-i64 "input is deterministic" (strict-code h) (if same h want then 0 else 14)) Nil))))
+
+same: String -> String -> Bool
+same a b = bytes/content-eq (string/to-bytes a) (string/to-bytes b)
+
+refusals: List Outcome
+refusals =
+  Cons (refused "" 1)
+  (Cons (refused "18" 1)
+  (Cons (refused "1900" 1)
+  (Cons (refused "1a000000" 1)
+  (Cons (refused "1b00000000000000" 1)
+  (Cons (refused "41" 1)
+  (Cons (refused "5bffffffffffffffff00" 1)
+  (Cons (refused "9bffffffffffffffff00" 1)
+  (Cons (refused "bb800000000000000000" 1)
+  (Cons (refused "a100" 1)
+  (Cons (refused "c0" 1)
+  (Cons (refused "9f00" 1)
+  (Cons (refused "5f4100" 1)
+  (Cons (refused "0000" 2)
+  (Cons (refused "1c" 3)
+  (Cons (refused "5d" 3)
+  (Cons (refused "fe" 3)
+  (Cons (refused "1f" 4)
+  (Cons (refused "3f" 4)
+  (Cons (refused "dfff" 4)
+  (Cons (refused "5f6100ff" 5)
+  (Cons (refused "7f4100ff" 5)
+  (Cons (refused "5f5f4100ffff" 5)
+  (Cons (refused "ff" 6)
+  (Cons (refused "81ff" 6)
+  (Cons (refused "a1ff" 1)
+  (Cons (refused "a100ff" 6)
+  (Cons (refused "c1ff" 6)
+  (Cons (refused "bf00ff" 7)
+  (Cons (refused "bf000000ff" 7)
+  (Cons (refused "f818" 8)
+  (Cons (refused "f81f" 8)
+  (Cons (invalid "61ff" 9)
+  (Cons (invalid "62c080" 9)
+  (Cons (invalid "7f61c361a9ff" 9)
+  (Cons (invalid "a200010002" 10)
+  (Cons (invalid "a20001180002" 10)
+  (Cons (invalid "a281000181180002" 10) Nil)))))))))))))))))))))))))))))))))))))
+
+-- | Each input beside its deterministic form. The map of eight keys is RFC 8949's own example of
+-- their order (section 4.2.1): 10, 100, -1, "z", "aa", [100], [-1], false.
+forms: List Outcome
+forms =
+  Cons (becomes "00" "00")
+  (Cons (becomes "1817" "17")
+  (Cons (becomes "1818" "1818")
+  (Cons (becomes "1900ff" "18ff")
+  (Cons (becomes "190100" "190100")
+  (Cons (becomes "1a0000ffff" "19ffff")
+  (Cons (becomes "1a00010000" "1a00010000")
+  (Cons (becomes "1b00000000ffffffff" "1affffffff")
+  (Cons (becomes "1b0000000100000000" "1b0000000100000000")
+  (Cons (becomes "1bffffffffffffffff" "1bffffffffffffffff")
+  (Cons (becomes "3b0000000000000000" "20")
+  (Cons (becomes "3bffffffffffffffff" "3bffffffffffffffff")
+  (Cons (becomes "5f42010243030405ff" "450102030405")
+  (Cons (becomes "5fff" "40")
+  (Cons (becomes "7fff" "60")
+  (Cons (becomes "7f6161626263ff" "63616263")
+  (Cons (becomes "9f01820203ff" "8201820203")
+  (Cons (becomes "9fff" "80")
+  (Cons (becomes "bfff" "a0")
+  (Cons (becomes "bf0a000100ff" "a201000a00")
+  (Cons (becomes "a8f4008120008118640062616100617a0020001864000a00" "a80a001864002000617a006261610081186400812000f400")
+  (Cons (becomes "d9000100" "c100")
+  (Cons (becomes "f4" "f4")
+  (Cons (becomes "f8ff" "f8ff")
+  (Cons (becomes "f0" "f0")
+  (Cons (becomes "fa3f800000" "f93c00")
+  (Cons (becomes "fb3ff0000000000000" "f93c00")
+  (Cons (becomes "fb3ff199999999999a" "fb3ff199999999999a")
+  (Cons (becomes "fb47efffffe0000000" "fa7f7fffff")
+  (Cons (becomes "fa33800000" "f90001")
+  (Cons (becomes "fb36a0000000000000" "fa00000001")
+  (Cons (becomes "fb3690000000000000" "fb3690000000000000")
+  (Cons (becomes "f98000" "f98000")
+  (Cons (becomes "fa7f800000" "f97c00")
+  (Cons (becomes "fbfff0000000000000" "f9fc00")
+  (Cons (becomes "fa7fc00000" "f97e00")
+  (Cons (becomes "fb7ff8000000000001" "fb7ff8000000000001")
+  (Cons (becomes "fa7f800001" "fa7f800001")
+  (Cons (becomes "f97c01" "f97c01") Nil))))))))))))))))))))))))))))))))))))))
+
+-- | `n` arrays, each inside the last, the innermost empty.
+nested: I64 -> Bytes
+nested n =
+  let b = bytes/new (nat-of n) in
+  let _ = nest b 0 (nat-of n) in
+  b
+
+#[decreases(k)]
+nest: Bytes -> I64 -> Nat -> Unit
+nest b i k =
+  if k == 0 then ()
+    else
+      let _ = store-u8 b i (if k == 1 then 128 else 129) in
+      nest b (wrapping-add-i64 i 1) (k - 1)
+
+under: I64 -> I64 -> I64 -> Limits
+under d n m = Limits { ldepth = d, litems = n, lbytes = m }
+
+decoded: Limits -> Bytes -> I64
+decoded lim b = case decode lim b of
+  Ok _ -> 0
+  Err e -> error-code e
+
+limits: Outcome
+limits = outcome "limits"
+  (Cons (expect-i64 "a number at depth 0" (code-under (under 0 (-1) (-1)) "00") 0)
+  (Cons (expect-i64 "an array at depth 0" (code-under (under 0 (-1) (-1)) "80") 11)
+  (Cons (expect-i64 "an array at depth 1" (code-under (under 1 (-1) (-1)) "8100") 0)
+  (Cons (expect-i64 "a tag in an array at depth 1" (well-under (under 1 (-1) (-1)) "81c100") 11)
+  (Cons (expect-i64 "256 arrays" (decoded default-limits (nested 256)) 0)
+  (Cons (expect-i64 "257 arrays" (decoded default-limits (nested 257)) 11)
+  (Cons (expect-i64 "257 arrays, 1000 asked" (decoded (under 1000 (-1) (-1)) (nested 257)) 11)
+  (Cons (expect-i64 "three items of three" (code-under (under 9 3 (-1)) "820102") 0)
+  (Cons (expect-i64 "three items of two" (code-under (under 9 2 (-1)) "820102") 12)
+  (Cons (expect-i64 "three bytes of three" (code-under (under 9 (-1) 3) "820102") 0)
+  (Cons (expect-i64 "three bytes of two" (code-under (under 9 (-1) 2) "820102") 13) Nil)))))))))))
+
+-- | Items built by hand, and those that have no encoding.
+built: Outcome
+built = outcome "items built by hand"
+  (Cons (expect-text "-1" (encoded (from-i64 (-1))) "20")
+  (Cons (expect-text "i64-min" (encoded (from-i64 (-9223372036854775808))) "3b7fffffffffffffff")
+  (Cons (expect-text "map" (encoded (Map (Cons (Pair { pkey = text-item "b", pval = null-item }) (Cons (Pair { pkey = from-i64 5, pval = bool-item True }) Nil)))) "a205f56162f6")
+  (Cons (expect-text "one key twice" (encoded (Map (Cons (Pair { pkey = from-i64 5, pval = null-item }) (Cons (Pair { pkey = from-i64 5, pval = null-item }) Nil)))) (error-text DuplicateKey))
+  (Cons (expect-text "simple 24" (encoded (Simple 24)) (error-text BadSimple))
+  (Cons (expect-text "simple 256" (encoded (Simple 256)) (error-text BadSimple))
+  (Cons (expect-text "text not UTF-8" (encoded (Text (unhex "ff") 0 1)) (error-text BadUtf8))
+  (Cons (expect-text "a span past its buffer" (encoded (Bin (unhex "ff") 0 2)) (error-text Truncated)) Nil))))))))
+
+all-halves: Outcome
+all-halves = outcome "every binary16 value narrows to itself" (Cons (halves 0 65536) Nil)
+
+#[decreases(k)]
+halves: I64 -> Nat -> Option String
+halves h k =
+  if k == 0 then None
+    else if eq-i64 (narrow16 (widen16 h)) h then halves (wrapping-add-i64 h 1) (k - 1)
+    else Some (string/concat "binary16 bits " (i64-text h))
+
+cbor-tests: Unit -> List Outcome
+cbor-tests _ = list/append refusals (list/append forms (Cons limits (Cons built (Cons all-halves Nil))))

@@ -1,0 +1,18 @@
+-- | False terminates: cbor/decode.cinch's `seq` entering an array with fresh fuel and the same
+-- `depth`, so neither part of the measure falls.
+
+import data/bytes as bytes
+import data/core
+
+#[decreases(depth, k)]
+seq: Bytes -> I64 -> (depth: Nat) -> (k: Nat) -> I64
+seq b p depth k =
+  if depth == 0 || k == 0 then -1
+    else if 0 <= p && p < bytes/len-i64 b then
+      let x = u8-to-i64 (bytes/get-u8-at b p) in
+      let q = wrapping-add-i64 p 1 in
+      if x == 129 then seq b q depth (bytes/len b) else seq b q depth (k - 1)
+    else p
+
+main: [IO] Int
+main = if eq-i64 (seq (bytes/new 4) 0 9 9) 4 then 0 else 1

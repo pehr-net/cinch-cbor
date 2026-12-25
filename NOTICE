@@ -1,0 +1,16 @@
+cinch-cbor
+Copyright 2026 Pehr Anderson
+
+Licensed under the Apache License, Version 2.0; see LICENSE.
+
+An implementation of the Concise Binary Object Representation (CBOR), written to RFC 8949 (STD 94,
+December 2020) by Carsten Bormann and Paul Hoffman. The RFC's text is not part of this
+repository; its examples are read in place, from a copy fetched at a fixed hash.
+
+Judged against cbor2 (github.com/agronholm/cbor2, MIT, Alex Grönholm and others), whose package is
+fetched when a step needs it and is not part of this repository. No code was taken from it.
+
+The byte access in cbor/access.cinch, the shape of tests/check.cinch, main.cinch and
+testee.cinch's framing are copied from cinch-protobuf (Apache-2.0, the same copyright).
+
+Not affiliated with or endorsed by the IETF, the cbor2 project or the Cinch project.

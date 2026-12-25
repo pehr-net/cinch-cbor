@@ -1,0 +1,15 @@
+-- | False round-trip: proofs/round-trip-check.cinch's `major-back` with additional information up
+-- to 63, whose sixth bit falls on the major type.
+
+import data/core
+import data/machine (bit-or-i64)
+import cbor/head (major-of)
+
+first: I64 -> I64 -> I64
+first major info = u8-to-i64 (wrapping-i64-to-u8 (bit-or-i64 (wrapping-shl-i64 major 5) info))
+
+proof major-back: (major: I64) -> (info: I64) -> (a: le-i64 0 major == True) -> (b: lt-i64 major 8 == True) -> (c: le-i64 0 info == True) -> (d: lt-i64 info 64 == True) -> major-of (first major info) == major
+major-back major info a b c d = by bv_decide
+
+main: [IO] Int
+main = if major-of (first 2 0) == 2 then 0 else 1

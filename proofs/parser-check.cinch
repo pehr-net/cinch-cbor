@@ -1,0 +1,26 @@
+-- | The check of cinch-cbor's bounds, no-fault, terminates and bounded-resources claims
+-- (port.json "proofs"). Building it with Stage 3 checks every module of cbor/ whole: each byte
+-- access's bound, each partial operation's evidence, each recursion's measure, and the depth
+-- each level is entered with. Run, it decodes and encodes one item and exits 0 when the bytes
+-- come back.
+
+import data/bytes as bytes
+import data/core
+import data/result
+import cbor/access
+import cbor/decode
+import cbor/encode
+import cbor/head
+import cbor/item
+import cbor/state
+
+main: [IO] Int
+main =
+  let b = bytes/new 2 in
+  let _ = store-u8 b 0 129 in
+  let _ = store-u8 b 1 7 in
+  case decode default-limits b of
+    Err _ -> 1
+    Ok x -> case encode x of
+      Err _ -> 2
+      Ok w -> if bytes/content-eq w b then 0 else 3

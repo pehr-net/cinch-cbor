@@ -1,0 +1,17 @@
+-- | False round-trip: proofs/round-trip-check.cinch's `two-bytes-back` without its upper bound: an
+-- argument of 65536 or more does not fit the two bytes.
+
+import data/core
+import data/machine (bit-and-i64, bit-or-i64)
+
+byte-at: I64 -> I64 -> I64
+byte-at v k = bit-and-i64 (wrapping-shr-i64 v (wrapping-i64-to-u32 (wrapping-shl-i64 k 3))) 255
+
+two: I64 -> I64 -> I64
+two a b = bit-or-i64 (wrapping-shl-i64 a 8) b
+
+proof two-bytes-back: (v: I64) -> (lo: le-i64 0 v == True) -> two (byte-at v 1) (byte-at v 0) == v
+two-bytes-back v lo = by bv_decide
+
+main: [IO] Int
+main = if two 1 0 == 256 then 0 else 1

@@ -1,0 +1,52 @@
+-- | The check of cinch-cbor's parser/round-trip (port.json "proofs"), stated over the functions
+-- cbor/head's writer and cbor/decode's reader call: a head's first byte gives back its major type
+-- and its additional information; an argument put together from its big-endian bytes is the
+-- argument; and a float written narrow widens to the bits it had. Building it discharges every
+-- lemma below or fails. That a byte stored is the byte loaded, and whole items, are tested
+-- (tests/cbor.cinch, conformance/judge.py). Run, it exits 0 when 1.0 narrows to binary16 and back.
+
+import data/core
+import data/machine (bit-and-i64, bit-or-i64)
+import cbor/head (info-of, major-of, narrow16, narrow32, widen16, widen32)
+
+-- | The first byte `put-head` writes, as the byte the reader loads.
+first: I64 -> I64 -> I64
+first major info = u8-to-i64 (wrapping-i64-to-u8 (bit-or-i64 (wrapping-shl-i64 major 5) info))
+
+proof major-back: (major: I64) -> (info: I64) -> (a: le-i64 0 major == True) -> (b: lt-i64 major 8 == True) -> (c: le-i64 0 info == True) -> (d: lt-i64 info 32 == True) -> major-of (first major info) == major
+major-back major info a b c d = by bv_decide
+
+proof info-back: (major: I64) -> (info: I64) -> (a: le-i64 0 major == True) -> (b: lt-i64 major 8 == True) -> (c: le-i64 0 info == True) -> (d: lt-i64 info 32 == True) -> info-of (first major info) == info
+info-back major info a b c d = by bv_decide
+
+-- | Byte `k` of `v` from the bottom, as `push-u16-be` and its wider kin write it.
+byte-at: I64 -> I64 -> I64
+byte-at v k = bit-and-i64 (wrapping-shr-i64 v (wrapping-i64-to-u32 (wrapping-shl-i64 k 3))) 255
+
+-- | cbor/access's `load-be16`, `load-be32` and `load-be64` over the bytes they load.
+two: I64 -> I64 -> I64
+two a b = bit-or-i64 (wrapping-shl-i64 a 8) b
+
+four: I64 -> I64 -> I64 -> I64 -> I64
+four a b c d = bit-or-i64 (wrapping-shl-i64 (two a b) 16) (two c d)
+
+proof one-byte-back: (v: I64) -> (lo: le-i64 0 v == True) -> (hi: lt-i64 v 256 == True) -> byte-at v 0 == v
+one-byte-back v lo hi = by bv_decide
+
+proof two-bytes-back: (v: I64) -> (lo: le-i64 0 v == True) -> (hi: lt-i64 v 65536 == True) -> two (byte-at v 1) (byte-at v 0) == v
+two-bytes-back v lo hi = by bv_decide
+
+proof four-bytes-back: (v: I64) -> (lo: le-i64 0 v == True) -> (hi: le-i64 v 4294967295 == True) -> four (byte-at v 3) (byte-at v 2) (byte-at v 1) (byte-at v 0) == v
+four-bytes-back v lo hi = by bv_decide
+
+proof eight-bytes-back: (v: I64) -> bit-or-i64 (wrapping-shl-i64 (four (byte-at v 7) (byte-at v 6) (byte-at v 5) (byte-at v 4)) 32) (four (byte-at v 3) (byte-at v 2) (byte-at v 1) (byte-at v 0)) == v
+eight-bytes-back v = by bv_decide
+
+proof narrow16-back: (v: I64) -> (some: le-i64 0 (narrow16 v) == True) -> widen16 (narrow16 v) == v
+narrow16-back v some = by bv_decide
+
+proof narrow32-back: (v: I64) -> (some: le-i64 0 (narrow32 v) == True) -> widen32 (narrow32 v) == v
+narrow32-back v some = by bv_decide
+
+main: [IO] Int
+main = if eq-i64 (widen16 (narrow16 4607182418800017408)) 4607182418800017408 then 0 else 1

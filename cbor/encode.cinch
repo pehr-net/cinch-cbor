@@ -1,0 +1,120 @@
+-- | Writing an item in CBOR's core deterministic encoding (RFC 8949, section 4.2.1): every
+-- argument and float in its shortest form, every length definite, and a map's entries in the
+-- bytewise order of their encoded keys. Equal items therefore give equal bytes.
+--
+-- A NaN is written with the sign and payload it has, in the shortest width that holds them.
+-- A tag's content is written as it is: a bignum small enough for an integer stays a bignum.
+
+import data/bytes as bytes
+import data/bytes-builder as bytes-builder
+import data/bytes-builder (BytesBuilder)
+import data/core
+import data/list as list
+import data/ordering (Ordering (..))
+import data/result
+import cbor/access
+import cbor/head
+import cbor/item
+import cbor/state
+
+export encode, max-depth, duplicate-key
+
+-- | The deepest arrays, maps and tags may nest, counted together, whatever a caller asks for.
+max-depth: { d: Nat | d <= 256 }
+max-depth = 256
+
+-- | The deterministic encoding of `x`, or why it has none: nested past `max-depth`, a map with
+-- one key twice, text that is not UTF-8, a simple value that does not exist, or a string span
+-- its buffer does not hold (`Truncated`).
+encode: Item -> Result CborError Bytes
+encode x =
+  let c = state-new 0 1 in
+  let out = bytes-builder/finish (put c max-depth x (bytes-builder/new ())) in
+  if fine c then Ok out else Err (refusal c)
+
+-- | Whether two of a map's keys are the same item.
+duplicate-key: List Pair -> Bool
+duplicate-key ps = case ps of
+  Nil -> False
+  Cons _ rest -> case rest of
+    Nil -> False
+    Cons _ _ ->
+      let c = state-new 0 1 in
+      twice (sorted (keyed c max-depth ps Nil))
+
+-- | A map's entry with its key encoded.
+data Keyed = { kbytes: Bytes, kval: Item }
+
+#[decreases(depth)]
+put: (depth <= 256) => Bytes -> (depth: Nat) -> Item -> BytesBuilder %1 -> BytesBuilder
+put c depth x bb = case x of
+  Uint n -> put-head 0 n bb
+  Nint n -> put-head 1 n bb
+  Bin src from n -> put-string c 2 src from n bb
+  Text src from n ->
+    let _ = if held src from n && not (utf8-ok src from n) then refuse c BadUtf8 else () in
+    put-string c 3 src from n bb
+  Arr xs ->
+    if depth == 0 then let _ = refuse c TooDeep in bb
+      else put-all c (depth - 1) xs (put-head 4 (count xs 0) bb)
+  Map ps ->
+    if depth == 0 then let _ = refuse c TooDeep in bb
+      else
+        let es = sorted (keyed c (depth - 1) ps Nil) in
+        let _ = if twice es then refuse c DuplicateKey else () in
+        put-entries c (depth - 1) es (put-head 5 (count es 0) bb)
+  Tag t y ->
+    if depth == 0 then let _ = refuse c TooDeep in bb
+      else put c (depth - 1) y (put-head 6 t bb)
+  Simple n ->
+    let _ = if n < 0 || 255 < n || (24 <= n && n < 32) then refuse c BadSimple else () in
+    put-head 7 n bb
+  Float v -> put-float v bb
+
+#[decreases(depth, xs)]
+put-all: (depth <= 256) => Bytes -> (depth: Nat) -> List Item -> BytesBuilder %1 -> BytesBuilder
+put-all c depth xs bb = case xs of
+  Nil -> bb
+  Cons x rest -> put-all c depth rest (put c depth x bb)
+
+#[decreases(depth, es)]
+put-entries: (depth <= 256) => Bytes -> (depth: Nat) -> List Keyed -> BytesBuilder %1 -> BytesBuilder
+put-entries c depth es bb = case es of
+  Nil -> bb
+  Cons e rest -> put-entries c depth rest (put c depth e.kval (bytes-builder/push-bytes bb e.kbytes))
+
+-- | `ps` with each key encoded, onto `acc`.
+#[decreases(depth, ps)]
+keyed: (depth <= 256) => Bytes -> (depth: Nat) -> List Pair -> List Keyed -> List Keyed
+keyed c depth ps acc = case ps of
+  Nil -> acc
+  Cons p rest ->
+    let k = bytes-builder/finish (put c depth p.pkey (bytes-builder/new ())) in
+    keyed c depth rest (Cons (Keyed { kbytes = k, kval = p.pval }) acc)
+
+put-string: Bytes -> I64 -> Bytes -> I64 -> I64 -> BytesBuilder %1 -> BytesBuilder
+put-string c major src from n bb =
+  if held src from n then bytes-builder/push-bytes-slice (put-head major n bb) src from n
+    else let _ = refuse c Truncated in bb
+
+sorted: List Keyed -> List Keyed
+sorted es = list/sort-by key-order es
+
+-- | The bytewise lexicographic order of two encoded keys.
+key-order: Keyed -> Keyed -> Ordering
+key-order a b =
+  let o = bytes/compare a.kbytes b.kbytes in
+  if o < 0 then LT else if o == 0 then EQ else GT
+
+-- | Whether two neighbours have one key.
+twice: List Keyed -> Bool
+twice es = case es of
+  Nil -> False
+  Cons a rest -> case rest of
+    Nil -> False
+    Cons b _ -> if bytes/compare a.kbytes b.kbytes == 0 then True else twice rest
+
+count: forall a. List a -> I64 -> I64
+count xs n = case xs of
+  Nil -> n
+  Cons _ rest -> count rest (wrapping-add-i64 n 1)

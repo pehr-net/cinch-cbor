@@ -1,0 +1,295 @@
+-- | Reading CBOR (RFC 8949): whether bytes are one well-formed item (`well-formed`, Appendix C's
+-- check, building nothing), the item they hold (`decode`), and the item only when the bytes are
+-- its deterministic encoding (`decode-deterministic`).
+--
+-- Every pass goes through the input once, at the position cbor/state holds; the first refusal
+-- stops it. A length is tested against the bytes left before anything is kept for it, and each
+-- item of an array or a map takes a byte at least, so no claimed length makes a pass allocate
+-- more than the input could fill.
+
+import data/bool as bool
+import data/bytes as bytes
+import data/core
+import data/list as list
+import data/nat as nat
+import data/result
+import cbor/access
+import cbor/encode
+import cbor/head
+import cbor/item
+import cbor/state
+
+export Limits (..), default-limits, decode, decode-deterministic, well-formed
+
+-- | What a caller allows: how deep arrays, maps and tags may nest, counted together (at most
+-- 256, whatever is asked), how many items there may be, keys, values and nested ones counted,
+-- and how many bytes the input may have. A negative number of items or bytes is no limit.
+data Limits = { ldepth: I64, litems: I64, lbytes: I64 }
+
+default-limits: Limits
+default-limits = Limits { ldepth = 256, litems = -1, lbytes = -1 }
+
+-- | The levels of `seq` a depth limit allows: the item itself, and each level inside it.
+levels: I64 -> { d: Nat | d <= 257 }
+levels x =
+  if x < 0 then 1
+    else
+      let n = nat-of x in
+      if n <= 256 then n + 1 else 257
+
+start-state: Limits -> Bytes -> Bytes
+start-state lim b =
+  let c = state-new 0 (if lim.litems < 0 then 9223372036854775807 else lim.litems) in
+  let _ = if 0 <= lim.lbytes && lim.lbytes < bytes/len-i64 b then refuse c TooLarge else () in
+  c
+
+-- | Refuse unless the pass ended where the input does.
+at-end: Bytes -> Bytes -> Unit
+at-end b c = if eq-i64 (at c) (bytes/len-i64 b) then () else refuse c TrailingBytes
+
+-- | The one item `b` holds. Text must be UTF-8 and a map's keys distinct (section 5.3.1).
+decode: Limits -> Bytes -> Result CborError Item
+decode lim b =
+  let c = start-state lim b in
+  let xs = seq b c 1 (levels lim.ldepth) (fuel b c) Nil in
+  let _ = at-end b c in
+  if not (fine c) then Err (refusal c)
+    else case xs of
+      Nil -> Err Truncated
+      Cons x _ -> Ok x
+
+-- | The one item `b` holds, when `b` is byte for byte what `encode` writes for it. Two inputs
+-- this accepts hold the same item only when they are the same bytes.
+decode-deterministic: Limits -> Bytes -> Result CborError Item
+decode-deterministic lim b = case decode lim b of
+  Err e -> Err e
+  Ok x -> case encode x of
+    Err e -> Err e
+    Ok w -> if bytes/content-eq w b then Ok x else Err NotDeterministic
+
+-- | Whether `b` is one well-formed item within the limits. Text that is not UTF-8 and a key met
+-- twice are well-formed; `decode` refuses them.
+well-formed: Limits -> Bytes -> Result CborError Unit
+well-formed lim b =
+  let c = start-state lim b in
+  let _ = skip b c 1 (levels lim.ldepth) (fuel b c) in
+  let _ = at-end b c in
+  if fine c then Ok () else Err (refusal c)
+
+-- | Enough steps for every item left: each takes a byte at least.
+fuel: Bytes -> Bytes -> Nat
+fuel b c = nat-of (wrapping-add-i64 (left-in b c) 2)
+
+-- | The bytes after the position; meaningful only while nothing is refused.
+left-in: Bytes -> Bytes -> I64
+left-in b c = wrapping-sub-i64 (bytes/len-i64 b) (at c)
+
+-- | The argument whose additional information is `ai`, the position just past the head's first
+-- byte; moves past it. 0 for 31, which callers tell apart by `ai`.
+argument: Bytes -> Bytes -> I64 -> I64
+argument b c ai =
+  if ai < 24 || ai == 31 then (if ai == 31 then 0 else ai)
+    else if 27 < ai then let _ = refuse c ReservedInfo in 0
+    else
+      let w = if ai == 24 then 1 else if ai == 25 then 2 else if ai == 26 then 4 else 8 in
+      let p = at c in
+      if left-in b c < w then let _ = refuse c Truncated in 0
+        else
+          let _ = move-to c (wrapping-add-i64 p w) in
+          if ai == 24 then load-u8 b p
+            else if ai == 25 then load-be16 b p
+            else if ai == 26 then load-be32 b p
+            else load-be64 b p
+
+-- | `n` items onto `acc`, newest first; with `n` negative, items until a break, which is read
+-- too. `depth` counts this level and those that may nest in it, `k` the steps left.
+#[decreases(depth, k)]
+seq: (depth <= 257) => Bytes -> Bytes -> I64 -> (depth: Nat) -> (k: Nat) -> List Item -> List Item
+seq b c n depth k acc =
+  if depth == 0 then let _ = refuse c TooDeep in acc
+    else if k == 0 || n == 0 || not (fine c) then acc
+    else if left-in b c <= 0 then let _ = refuse c Truncated in acc
+    else
+      let p = at c in
+      let x = load-u8 b p in
+      let _ = move-to c (wrapping-add-i64 p 1) in
+      if x == 255 then let _ = (if n < 0 then () else refuse c UnexpectedBreak) in acc
+        else if not (take-item c) then acc
+        else
+          let m = if n < 0 then n else wrapping-sub-i64 n 1 in
+          let major = major-of x in
+          let ai = info-of x in
+          let v = argument b c ai in
+          if not (fine c) then acc
+            else if ai == 31 && (major < 2 || major == 6) then let _ = refuse c BadIndefinite in acc
+            else if major == 0 then seq b c m depth (k - 1) (Cons (Uint v) acc)
+            else if major == 1 then seq b c m depth (k - 1) (Cons (Nint v) acc)
+            else if major <= 3 then seq b c m depth (k - 1) (Cons (string-item b c major ai v) acc)
+            else if major == 4 then
+              let _ = claim b c ai v 1 in
+              let xs = seq b c (if ai == 31 then -1 else v) (depth - 1) (fuel b c) Nil in
+              seq b c m depth (k - 1) (Cons (Arr (list/reverse xs)) acc)
+            else if major == 5 then
+              let _ = claim b c ai v 2 in
+              let xs = seq b c (if ai == 31 then -1 else wrapping-add-i64 v v) (depth - 1) (fuel b c) Nil in
+              let ps = pairs c xs Nil in
+              let _ = if fine c && duplicate-key ps then refuse c DuplicateKey else () in
+              seq b c m depth (k - 1) (Cons (Map ps) acc)
+            else if major == 6 then
+              (case seq b c 1 (depth - 1) (fuel b c) Nil of
+                Nil -> let _ = refuse c Truncated in acc
+                Cons y _ -> seq b c m depth (k - 1) (Cons (Tag v y) acc))
+            else seq b c m depth (k - 1) (Cons (simple-item c ai v) acc)
+
+-- | Refuse a definite count `v` of things of `each` bytes at least that the bytes left cannot hold.
+claim: Bytes -> Bytes -> I64 -> I64 -> I64 -> Unit
+claim b c ai v each =
+  let left = left-in b c in
+  let most = if each == 2 then wrapping-shr-i64 left 1 else left in
+  if ai == 31 || (0 <= v && v <= most) then () else refuse c Truncated
+
+-- | The entries of the items `xs`, newest first: value, key, value, key.
+pairs: Bytes -> List Item -> List Pair -> List Pair
+pairs c xs acc = case xs of
+  Nil -> acc
+  Cons v more -> case more of
+    Nil -> let _ = refuse c OddMap in acc
+    Cons k rest -> pairs c rest (Cons (Pair { pkey = k, pval = v }) acc)
+
+-- | Major type 7: a simple value or a float.
+simple-item: Bytes -> I64 -> I64 -> Item
+simple-item c ai v =
+  if ai == 25 then Float (widen16 v)
+    else if ai == 26 then Float (widen32 v)
+    else if ai == 27 then Float v
+    else
+      let _ = if ai == 24 && v < 32 then refuse c BadSimple else () in
+      Simple v
+
+-- Strings -------------------------------------------------------------------------
+
+-- | Where a string's bytes start, and how many there are.
+data Span = { sstart: I64, slen: I64 }
+
+string-item: Bytes -> Bytes -> I64 -> I64 -> I64 -> Item
+string-item b c major ai v =
+  if ai == 31 then
+      let ss = chunks b c major (fuel b c) Nil in
+      let n = total ss 0 in
+      let whole = bytes/new (nat-of n) in
+      let _ = join b whole n ss in
+      string-of major whole 0 n
+    else
+      let s = piece b c major v in
+      string-of major b s.sstart s.slen
+
+string-of: I64 -> Bytes -> I64 -> I64 -> Item
+string-of major src from n = if major == 2 then Bin src from n else Text src from n
+
+-- | The `n` bytes at the position, checked as UTF-8 for text; moves past them.
+piece: Bytes -> Bytes -> I64 -> I64 -> Span
+piece b c major n =
+  let p = at c in
+  if n < 0 || left-in b c < n then let _ = refuse c Truncated in Span { sstart = 0, slen = 0 }
+    else if major == 3 && not (utf8-ok b p n) then let _ = refuse c BadUtf8 in Span { sstart = 0, slen = 0 }
+    else let _ = move-to c (wrapping-add-i64 p n) in Span { sstart = p, slen = n }
+
+-- | The chunks of a string of indefinite length up to its break, newest first. Each is a string
+-- of the same major type and a definite length (section 3.2.3).
+#[decreases(k)]
+chunks: Bytes -> Bytes -> I64 -> Nat -> List Span -> List Span
+chunks b c major k acc =
+  if k == 0 || not (fine c) then acc
+    else if left-in b c <= 0 then let _ = refuse c Truncated in acc
+    else
+      let p = at c in
+      let x = load-u8 b p in
+      let _ = move-to c (wrapping-add-i64 p 1) in
+      if x == 255 then acc
+        else if not (eq-i64 (major-of x) major) || info-of x == 31 then let _ = refuse c BadChunk in acc
+        else
+          let v = argument b c (info-of x) in
+          if not (fine c) then acc else chunks b c major (k - 1) (Cons (piece b c major v) acc)
+
+total: List Span -> I64 -> I64
+total ss n = case ss of
+  Nil -> n
+  Cons s rest -> total rest (wrapping-add-i64 n s.slen)
+
+-- | Copy the chunks, newest first, into `out` so that the last ends at `end`.
+join: Bytes -> Bytes -> I64 -> List Span -> Unit
+join b out end ss = case ss of
+  Nil -> ()
+  Cons s rest ->
+    let from = wrapping-sub-i64 end s.slen in
+    let _ = copy-bytes out from b s.sstart s.slen in
+    join b out from rest
+
+-- Well-formedness -------------------------------------------------------------------
+
+-- | `seq` building nothing: `n` items, or items until a break when `n` is negative.
+skip: (depth <= 257) => Bytes -> Bytes -> I64 -> (depth: Nat) -> (k: Nat) -> Unit
+skip b c n depth k = let _ = skip-count b c n depth k False in ()
+
+-- | The same, and whether the number of items read is odd; `odd` says it of those before.
+#[decreases(depth, k)]
+skip-count: (depth <= 257) => Bytes -> Bytes -> I64 -> (depth: Nat) -> (k: Nat) -> Bool -> Bool
+skip-count b c n depth k odd =
+  if depth == 0 then let _ = refuse c TooDeep in odd
+    else if k == 0 || n == 0 || not (fine c) then odd
+    else if left-in b c <= 0 then let _ = refuse c Truncated in odd
+    else
+      let p = at c in
+      let x = load-u8 b p in
+      let _ = move-to c (wrapping-add-i64 p 1) in
+      if x == 255 then let _ = (if n < 0 then () else refuse c UnexpectedBreak) in odd
+        else if not (take-item c) then odd
+        else
+          let m = if n < 0 then n else wrapping-sub-i64 n 1 in
+          let major = major-of x in
+          let ai = info-of x in
+          let v = argument b c ai in
+          if not (fine c) then odd
+            else if ai == 31 && (major < 2 || major == 6) then let _ = refuse c BadIndefinite in odd
+            else if major == 4 || major == 5 then
+              let each = if major == 5 then 2 else 1 in
+              let _ = claim b c ai v each in
+              let some = if ai == 31 then -1 else if major == 5 then wrapping-add-i64 v v else v in
+              let half = skip-count b c some (depth - 1) (fuel b c) False in
+              let _ = if major == 5 && half then refuse c OddMap else () in
+              skip-count b c m depth (k - 1) (not odd)
+            else if major == 6 then
+              let _ = skip-count b c 1 (depth - 1) (fuel b c) False in
+              skip-count b c m depth (k - 1) (not odd)
+            else
+              let _ = skip-plain b c major ai v in
+              skip-count b c m depth (k - 1) (not odd)
+
+-- | Step over what follows the head of an item that holds no other item.
+skip-plain: Bytes -> Bytes -> I64 -> I64 -> I64 -> Unit
+skip-plain b c major ai v =
+  if major == 2 || major == 3 then
+      (if ai == 31 then skip-chunks b c major (fuel b c)
+        else step-over b c v)
+    else if major == 7 && ai == 24 && v < 32 then refuse c BadSimple
+    else ()
+
+step-over: Bytes -> Bytes -> I64 -> Unit
+step-over b c n =
+  if n < 0 || left-in b c < n then refuse c Truncated else move-to c (wrapping-add-i64 (at c) n)
+
+#[decreases(k)]
+skip-chunks: Bytes -> Bytes -> I64 -> Nat -> Unit
+skip-chunks b c major k =
+  if k == 0 || not (fine c) then ()
+    else if left-in b c <= 0 then refuse c Truncated
+    else
+      let p = at c in
+      let x = load-u8 b p in
+      let _ = move-to c (wrapping-add-i64 p 1) in
+      if x == 255 then ()
+        else if not (eq-i64 (major-of x) major) || info-of x == 31 then refuse c BadChunk
+        else
+          let v = argument b c (info-of x) in
+          let _ = if fine c then step-over b c v else () in
+          skip-chunks b c major (k - 1)
