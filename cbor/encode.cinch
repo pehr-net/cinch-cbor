@@ -56,7 +56,7 @@ tidy c depth x = case x of
   Map ps ->
     if depth == 0 then let _ = refuse c TooDeep in x
       else
-        let qs = tidy-entries c (depth - 1) ps Nil in
+        let qs = paired (tidy-all c (depth - 1) (flat ps Nil) Nil) Nil in
         if not (fine c) then x
           else
             let es = sort-entries qs in
@@ -77,15 +77,21 @@ tidy-all c depth xs acc = case xs of
   Nil -> acc
   Cons x rest -> tidy-all c depth rest (Cons (tidy c depth x) acc)
 
--- | `ps` tidied, onto `acc`; the sort makes their order here no matter.
-#[decreases(depth, ps)]
-tidy-entries: (depth <= 256) => Bytes -> (depth: Nat) -> List Pair -> List Pair -> List Pair
-tidy-entries c depth ps acc = case ps of
+-- | The keys and values of `ps`, onto `acc`, last first. A map is tidied as this one list, so that
+-- `tidy-all` is the only loop that calls `tidy`: a loop calling it for a key and for a value at each step
+-- is compiled to keep a stack frame for each entry.
+flat: List Pair -> List Item -> List Item
+flat ps acc = case ps of
   Nil -> acc
-  Cons p rest ->
-    let k = tidy c depth p.pkey in
-    let v = tidy c depth p.pval in
-    tidy-entries c depth rest (Cons (Pair { pkey = k, pval = v }) acc)
+  Cons p rest -> flat rest (Cons p.pval (Cons p.pkey acc))
+
+-- | The entries whose keys and values `xs` holds in turn, onto `acc`; the sort makes their order no matter.
+paired: List Item -> List Pair -> List Pair
+paired xs acc = case xs of
+  Nil -> acc
+  Cons k more -> case more of
+    Nil -> acc
+    Cons v rest -> paired rest (Cons (Pair { pkey = k, pval = v }) acc)
 
 -- Writing ---------------------------------------------------------------------------
 
