@@ -7,7 +7,7 @@
    "licence": "IETF Trust Legal Provisions",
    "licence_file": null,
    "roles": ["format-spec", "conformance-suite"],
-   "note": "Concise Binary Object Representation (CBOR), STD 94, December 2020. The publisher states no hash, so the one here is that of the first copy we fetched; an RFC's text does not change once published. The document states its terms itself, under Copyright Notice. It is read in place and is not part of this repository.",
+   "note": "Concise Binary Object Representation (CBOR), STD 94, December 2020. The publisher states no hash, so the one here is taken from the first copy we fetched and is not a published one; an RFC's text does not change once published. The document states its terms itself, under Copyright Notice. It is read in place and is not part of this repository.",
    "reads": {
     "Appendix A": "conformance/judge.py: every example encoding must be accepted",
     "Appendix F": "conformance/judge.py: every byte string it lists as not well-formed must be refused"

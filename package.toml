@@ -13,6 +13,7 @@ modules = [
   { path = "cbor/head.cinch" },
   { path = "cbor/item.cinch" },
   { path = "cbor/state.cinch" },
+  { path = "cbor/order.cinch" },
   { path = "cbor/encode.cinch" },
   { path = "cbor/decode.cinch" },
 ]
