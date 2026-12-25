@@ -6,15 +6,14 @@ that writes the RFC's deterministic form.
 
 ## Status
 
-As of 2026-12-25 the library, and its functions for Rust and Python, compile with the compiler built from
-Cinch's source at dd48b4847, and its 81 tests by hand pass. **Don't call it from Rust or Python yet:
-`to_deterministic` crashes the calling program on a long map.** On a thread with a 2 MiB stack, Rust answered 74 of
-the 85 cases in `conformance/routes/` and then ran out of stack on a map of 150,000 entries out of order; Python
-crashed too, before it gave any answer. The cause is not found yet. `validate` accepts the same map, so the encoder
-(`cbor/encode.cinch`) or its sort is the likely place, and a Cinch program that encodes long maps should beware too.
+As of 2026-12-25 the library compiles with the compiler built from Cinch's source at dd48b4847, and its 81 tests by
+hand pass. Its three functions for Rust and Python are built as a crate and a wheel and installed offline: 85 cases
+give the same right answers from both, with no memory leaked (`conformance/routes/result.json`), on x86-64 Linux only.
+Four inputs of 500,000 bytes or more are among them, called on a 2 MiB stack. cbor2 confirmed the expected answers,
+except where a limit or a rule of this library's own decides. Neither package is published.
 
-The comparison with the RFC's own examples and with cbor2 (Checks, below) has not run, no claim is proved,
-and nothing has been timed.
+The comparison with the RFC's own examples and with cbor2 on generated inputs (Checks, below) has not run, no claim is
+proved, and nothing has been timed.
 
 ## What it does
 
@@ -22,10 +21,10 @@ and nothing has been timed.
 | --- | --- |
 | `decode`: one item, indefinite lengths included, with text checked as UTF-8 and a repeated key refused | Tested by hand |
 | `well-formed`: whether the bytes are one well-formed item, building nothing | Tested by hand |
-| `encode`: the core deterministic encoding (section 4.2.1) | Tested by hand; crashes on a long map (Status) |
-| `decode-deterministic`: only bytes that are exactly what `encode` writes | Tested by hand; uses `encode` |
+| `encode`: the core deterministic encoding (section 4.2.1) | Tested by hand, and by the route cases |
+| `decode-deterministic`: only bytes that are exactly what `encode` writes | Tested by hand, and by the route cases |
 | Limits on depth (256 at most), items and input size | Tested by hand |
-| Called from Rust and Python: `validate`, `check_deterministic`, `to_deterministic` | Built; not every case passes (Status) |
+| Called from Rust and Python: `validate`, `check_deterministic`, `to_deterministic` | Tested: 85 cases from both |
 | Speed beside ciborium (Rust) and cbor2 | Next |
 | Diagnostic notation, what tags mean (dates, bignums), streaming, CDDL | Not planned |
 
