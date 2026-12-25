@@ -45,9 +45,10 @@ tidy c depth x = case x of
   Nint _ -> x
   Bin src from n -> let _ = if held src from n then () else refuse c Truncated in x
   Text src from n ->
-    let _ = if not (held src from n) then refuse c Truncated
-      else if utf8-ok src from n then ()
-      else refuse c BadUtf8 in
+    let _ =
+          if not (held src from n) then refuse c Truncated
+          else if utf8-ok src from n then ()
+          else refuse c BadUtf8 in
     x
   Arr xs ->
     if depth == 0 then let _ = refuse c TooDeep in x
