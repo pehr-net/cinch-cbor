@@ -1,0 +1,27 @@
+{
+ "upstreams": {
+  "rfc8949": {
+   "url": "https://www.rfc-editor.org/rfc/rfc8949.txt",
+   "sha256": null,
+   "fetch": "file",
+   "licence": "IETF Trust Legal Provisions",
+   "licence_file": null,
+   "roles": ["format-spec", "conformance-suite"],
+   "note": "Concise Binary Object Representation (CBOR), STD 94, December 2020. The publisher states no hash, so the one here is that of the first copy we fetched; an RFC's text does not change once published. The document states its terms itself, under Copyright Notice. It is read in place and is not part of this repository.",
+   "reads": {
+    "Appendix A": "conformance/judge.py: every example encoding must be accepted",
+    "Appendix F": "conformance/judge.py: every byte string it lists as not well-formed must be refused"
+   }
+  },
+  "cbor2": {
+   "repo": "https://github.com/agronholm/cbor2.git",
+   "tag": "6.1.5",
+   "commit": "cf5b8c5cc96609f423a9ef07bde2da0f284c9169",
+   "licence": "MIT",
+   "licence_file": "LICENSE.txt",
+   "roles": ["reference"],
+   "stable": "^(\\d+)\\.(\\d+)\\.(\\d+)$",
+   "note": "The second implementation the judge asks, used as the wheel wheels.txt pins; its source is not fetched and no code was taken from it. Held at 6.1.5, behind the newest release, because the judge and the route cases were checked against 6.1.5: a move runs both again."
+  }
+ }
+}

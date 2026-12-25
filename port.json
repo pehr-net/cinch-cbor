@@ -1,0 +1,56 @@
+{
+ "port": "cinch-cbor",
+ "ship": ["port.json", "steps", "upstream.json", "wheels.txt", "main.cinch", "testee.cinch", "cbor", "tests", "proofs", "conformance",
+          "cinch-cbor.cinch", "package.toml", "docs/package-readme.md", "LICENSE", "NOTICE"],
+ "sources": {"cinch-bindings": {"ship": ["project"]}},
+ "results": ["bench/results/", "bench/report/", "conformance/result.json"],
+ "exports": {"module": "cinch-cbor.cinch", "cases": "conformance/routes"},
+ "fetch": {"wheels": "wheels.txt"},
+ "steps": {
+  "test": {"help": "the test suite built by Stage 3 and run; arguments: the optimisation level (2), and another entry file to build and run instead",
+           "sandbox": "build", "script": "steps/test.sh"},
+  "conformance": {"help": "testee.cinch judged by RFC 8949's own examples and by cbor2; the result into conformance/result.json; arguments: the optimisation level (2) and how many inputs to generate (20000)",
+                  "sandbox": "build", "script": "steps/conformance.sh",
+                  "bring_back": [{"from": "result.json", "to": "conformance/result.json", "as": "file"}]}
+ },
+ "proofs": {
+  "parser/bounds": {
+   "claim": "every byte read and written in cbor/ is in bounds, over whatever input: each access carries the evidence its data/bytes precondition asks for",
+   "check": "proofs/parser-check.cinch",
+   "proved": ["cbor/access.cinch", "cbor/head.cinch", "cbor/item.cinch", "cbor/state.cinch", "cbor/order.cinch", "cbor/encode.cinch", "cbor/decode.cinch"],
+   "false": "proofs/false/parser-bounds"
+  },
+  "parser/no-fault": {
+   "claim": "no trap is reachable from any input in cbor/; running out of memory or stack is outside the claim",
+   "check": "proofs/parser-check.cinch",
+   "proved": ["cbor/access.cinch", "cbor/head.cinch", "cbor/item.cinch", "cbor/state.cinch", "cbor/order.cinch", "cbor/encode.cinch", "cbor/decode.cinch"],
+   "false": "proofs/false/parser-no-fault"
+  },
+  "parser/terminates": {
+   "claim": "every recursion in cbor/ ends on every input, by a measure the checker proves; what the standard library's own functions do is outside the claim",
+   "check": "proofs/parser-check.cinch",
+   "proved": ["cbor/access.cinch", "cbor/head.cinch", "cbor/item.cinch", "cbor/state.cinch", "cbor/order.cinch", "cbor/encode.cinch", "cbor/decode.cinch"],
+   "false": "proofs/false/parser-terminates"
+  },
+  "parser/bounded-resources": {
+   "claim": "nesting is bounded whatever the input or the caller says: the decoder is entered with at most 257 levels and the encoder and the key order with at most 256, each a precondition every call discharges",
+   "status": "partial",
+   "tested": "the depth limit at its edge (tests/cbor.cinch); that memory grows no faster than the input is neither proved nor tested",
+   "check": "proofs/parser-check.cinch",
+   "proved": ["cbor/decode.cinch", "cbor/encode.cinch", "cbor/order.cinch"],
+   "false": "proofs/false/parser-bounded-resources"
+  },
+  "parser/round-trip": {
+   "claim": "a head's first byte gives back its major type and its additional information, an argument put together from its big-endian bytes is the argument, and a float written narrow widens to the bits it had",
+   "status": "partial",
+   "tested": "that a byte stored is the byte loaded, and whole items: tests/cbor.cinch and conformance/judge.py",
+   "check": "proofs/round-trip-check.cinch",
+   "proved": ["cbor/head.cinch", "proofs/round-trip-check.cinch"],
+   "false": "proofs/false/parser-round-trip"
+  },
+  "parser/verify-implies-safe-read": {"excluded": "no reader relies on an earlier verdict: decode checks as it reads, and well-formed hands back no view of the input"},
+  "parser/validator-matches-spec": {"excluded": "there is no spec of the format written apart from the code; acceptance rests on the RFC's own examples and on cbor2 (conformance/judge.py)"},
+  "parser/non-malleable": {"excluded": "it does not hold for CBOR as a whole, where one value has many encodings; that decode-deterministic takes only what encode writes is tested and not proved"},
+  "parser/single-fetch": {"excluded": "not proved: a caller lending memory must keep it unchanged during a call"}
+ }
+}
