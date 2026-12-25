@@ -70,6 +70,21 @@
   {"name": "validate/depth-at-limit", "export": "validate", "args": [{"hex": "8100"}, 1, -1], "accepted": true},
   {"name": "validate/depth-past-limit", "export": "validate", "args": [{"hex": "818100"}, 1, -1], "error": 11},
   {"name": "to_deterministic/items-at-limit", "export": "to_deterministic", "args": [{"hex": "820102"}, -1, 3], "output_len": 3, "output_sha256": "94f3e3eb591c6fbe01668206677a28adc2c950a15a69f508e320af788f9a3629"},
-  {"name": "to_deterministic/items-past-limit", "export": "to_deterministic", "args": [{"hex": "820102"}, -1, 2], "error": 12}
+  {"name": "to_deterministic/items-past-limit", "export": "to_deterministic", "args": [{"hex": "820102"}, -1, 2], "error": 12},
+  {"name": "validate/long-array", "export": "validate", "args": [{"file": "long-array.bin"}, -1, -1], "accepted": true},
+  {"name": "to_deterministic/long-array", "export": "to_deterministic", "args": [{"file": "long-array.bin"}, -1, -1], "output_len": 1000005, "output_sha256": "3da91b00e82fb8862b8b2f308aced4169ba73504d3930dd88277d0c130723129"},
+  {"name": "check_deterministic/long-array", "export": "check_deterministic", "args": [{"file": "long-array.bin"}, -1, -1], "accepted": true},
+  {"name": "validate/long-map", "export": "validate", "args": [{"file": "long-map.bin"}, -1, -1], "accepted": true},
+  {"name": "to_deterministic/long-map", "export": "to_deterministic", "args": [{"file": "long-map.bin"}, -1, -1], "output_len": 768653, "output_sha256": "ab1266a57efbc3226cbc17336b9c6c44b5c2f148349e28de43fa3617639e84e1"},
+  {"name": "check_deterministic/long-map", "export": "check_deterministic", "args": [{"file": "long-map.bin"}, -1, -1], "error": 14},
+  {"name": "check_deterministic/long-map-short", "export": "check_deterministic", "args": [{"file": "long-map-short.bin"}, -1, -1], "accepted": true},
+  {"name": "validate/long-chunks", "export": "validate", "args": [{"file": "long-chunks.bin"}, -1, -1], "accepted": true},
+  {"name": "to_deterministic/long-chunks", "export": "to_deterministic", "args": [{"file": "long-chunks.bin"}, -1, -1], "output_len": 500005, "output_sha256": "290f3b65330fed0971dd25af815039a8ad27958f7ef21ef7fd29cd1147b5965f"},
+  {"name": "check_deterministic/long-chunks", "export": "check_deterministic", "args": [{"file": "long-chunks.bin"}, -1, -1], "error": 14},
+  {"name": "check_deterministic/long-chunks-short", "export": "check_deterministic", "args": [{"file": "long-chunks-short.bin"}, -1, -1], "accepted": true},
+  {"name": "validate/long-keys", "export": "validate", "args": [{"file": "long-keys.bin"}, -1, -1], "accepted": true},
+  {"name": "to_deterministic/long-keys", "export": "to_deterministic", "args": [{"file": "long-keys.bin"}, -1, -1], "output_len": 600013, "output_sha256": "d8efc3e6bf0ca76574fc28f387477b6064b209c0419abe6e4ca8acb612bd878c"},
+  {"name": "check_deterministic/long-keys", "export": "check_deterministic", "args": [{"file": "long-keys.bin"}, -1, -1], "error": 14},
+  {"name": "check_deterministic/long-keys-short", "export": "check_deterministic", "args": [{"file": "long-keys-short.bin"}, -1, -1], "accepted": true}
  ]
 }

@@ -66,7 +66,9 @@ the judge sets options so that each question is asked alone:
   then generated inputs written in needlessly long forms, and damaged ones, beside cbor2, a
   second implementation sharing no code with this one.
 - `conformance/routes/`: the cases both packages are called with, written by
-  `conformance/route-cases.py`.
+  `conformance/route-cases.py`. Four are long (a million small integers, 150,000 map entries out of
+  order, 500,000 chunks, two keys of 300,000 items each), so that each export meets
+  500,000 bytes or more that it accepts, on a 2 MiB stack.
 
 ## Claims to prove
 
