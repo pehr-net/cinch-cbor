@@ -47,9 +47,9 @@ def main():
         a, b = bytes.fromhex(sent), bytes.fromhex(short)
         if repr(cbor2.loads(b)) != repr(cbor2.loads(a)) and cbor2.loads(b) != cbor2.loads(a):
             raise SystemExit(f'{name}: cbor2 reads the two forms as different values')
-        add(name, 'validate', sent, (-1, -1), gives(b''))
+        add(name, 'validate', sent, (-1, -1), {'accepted': True})
         add(name, 'to_deterministic', sent, (-1, -1), gives(b))
-        add(name, 'check_deterministic', sent, (-1, -1), gives(b'') if a == b else {'error': 14})
+        add(name, 'check_deterministic', sent, (-1, -1), {'accepted': True} if a == b else {'error': 14})
     for name, data, code, both in BAD:
         try:
             cbor2.loads(bytes.fromhex(data))
@@ -60,7 +60,7 @@ def main():
             raise SystemExit(f'{name}: cbor2 {"refuses" if refused else "accepts"} it')
         for export in ('validate', 'to_deterministic', 'check_deterministic'):
             add(name, export, data, (-1, -1), {'error': code})
-    add('depth-at-limit', 'validate', '8100', (1, -1), gives(b''))
+    add('depth-at-limit', 'validate', '8100', (1, -1), {'accepted': True})
     add('depth-past-limit', 'validate', '818100', (1, -1), {'error': 11})
     add('items-at-limit', 'to_deterministic', '820102', (-1, 3), gives(bytes.fromhex('820102')))
     add('items-past-limit', 'to_deterministic', '820102', (-1, 2), {'error': 12})

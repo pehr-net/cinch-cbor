@@ -7,6 +7,12 @@ An implementation of the Concise Binary Object Representation (CBOR), written to
 December 2020) by Carsten Bormann and Paul Hoffman. The RFC's text is not part of this
 repository; its examples are read in place, from a copy fetched at a fixed hash.
 
+The decoder's well-formedness check does the work of the pseudocode in the RFC's Appendix C,
+"Pseudocode for Verifying That a CBOR Item Is Well-Formed". It was written without the RFC's text
+open, by someone who knew the format and may have known that appendix, so it is credited here.
+Code in an RFC comes under the IETF Trust's Legal Provisions; their licence text has yet to be
+added.
+
 Judged against cbor2 (github.com/agronholm/cbor2, MIT, Alex Grönholm and others), whose package is
 fetched when a step needs it and is not part of this repository. No code was taken from it.
 

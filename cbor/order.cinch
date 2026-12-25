@@ -1,0 +1,220 @@
+-- | Map entries in the order the deterministic encoding gives them (RFC 8949, section 4.2.1):
+-- the bytewise order of their encoded keys, found without encoding one.
+--
+-- `order` compares two items as their deterministic encodings compare as bytes. A head in its
+-- shortest form grows with its argument, so major type, then argument, then contents decide; and
+-- no item's encoding starts another's, so contents compare item by item. A comparison stops at the
+-- first difference, reads no more of either item than the smaller one holds, and allocates nothing. Both items must have their own maps sorted already: cbor/decode sorts each map as it
+-- ends, and cbor/encode sorts an item built by hand from the inside out.
+--
+-- The sort is a merge sort from the bottom up. Each step is a tail call, so neither a long map
+-- nor a hostile one takes stack.
+
+import data/bytes as bytes
+import data/core
+import data/list as list
+import cbor/access
+import cbor/head
+import cbor/item
+
+export order, sort-entries, repeated, count
+
+-- | Negative, 0 or positive as `a`'s encoding comes before, equals or comes after `b`'s. `depth`
+-- is at least the depth of both; past it items count as equal.
+#[decreases(depth)]
+order: (depth <= 256) => (depth: Nat) -> Item -> Item -> I64
+order depth a b =
+  let o = wrapping-sub-i64 (major a) (major b) in
+  if not (o == 0) then o
+    else
+      let p = unsigned-order (width a) (width b) in
+      if not (p == 0) then p
+        else
+          let q = unsigned-order (argument-of a) (argument-of b) in
+          if not (q == 0) then q else order-inside depth a b
+
+-- | `order` of two items of one major type and, arrays and maps apart, one argument.
+#[decreases(depth)]
+order-inside: (depth <= 256) => (depth: Nat) -> Item -> Item -> I64
+order-inside depth a b = case a of
+  Uint _ -> 0
+  Nint _ -> 0
+  Bin s i n -> order-string s i n b
+  Text s i n -> order-string s i n b
+  Arr xs -> (case b of
+    Arr ys ->
+      let o = longer xs ys in
+      if not (o == 0) || depth == 0 then o else order-all (depth - 1) xs ys
+    _ -> 0)
+  Map ps -> (case b of
+    Map qs ->
+      let o = longer ps qs in
+      if not (o == 0) || depth == 0 then o else order-entries (depth - 1) ps qs
+    _ -> 0)
+  Tag _ x -> (case b of
+    Tag _ y -> if depth == 0 then 0 else order (depth - 1) x y
+    _ -> 0)
+  Simple _ -> 0
+  Float _ -> 0
+
+#[decreases(depth, xs)]
+order-all: (depth <= 256) => (depth: Nat) -> List Item -> List Item -> I64
+order-all depth xs ys = case xs of
+  Nil -> 0
+  Cons x more -> case ys of
+    Nil -> 0
+    Cons y rest ->
+      let o = order depth x y in
+      if o == 0 then order-all depth more rest else o
+
+#[decreases(depth, ps)]
+order-entries: (depth <= 256) => (depth: Nat) -> List Pair -> List Pair -> I64
+order-entries depth ps qs = case ps of
+  Nil -> 0
+  Cons p more -> case qs of
+    Nil -> 0
+    Cons q rest ->
+      let o = order depth p.pkey q.pkey in
+      if not (o == 0) then o
+        else
+          let v = order depth p.pval q.pval in
+          if v == 0 then order-entries depth more rest else v
+
+major: Item -> I64
+major x = case x of
+  Uint _ -> 0
+  Nint _ -> 1
+  Bin _ _ _ -> 2
+  Text _ _ _ -> 3
+  Arr _ -> 4
+  Map _ -> 5
+  Tag _ _ -> 6
+  Simple _ -> 7
+  Float _ -> 7
+
+-- | Among items of major type 7, whose argument's width is no measure of its size: the bytes the
+-- argument takes. 0 for the others, whose shortest form has its width follow from its value.
+width: Item -> I64
+width x = case x of
+  Simple n -> if n < 24 then 0 else 1
+  Float v -> if 0 <= narrow16 v then 2 else if 0 <= narrow32 v then 4 else 8
+  _ -> 0
+
+-- | The argument of an item's head, unsigned; 0 for arrays and maps, whose lengths `longer`
+-- compares.
+argument-of: Item -> I64
+argument-of x = case x of
+  Uint n -> n
+  Nint n -> n
+  Bin _ _ n -> n
+  Text _ _ n -> n
+  Arr _ -> 0
+  Map _ -> 0
+  Tag t _ -> t
+  Simple n -> n
+  Float v ->
+    let h = narrow16 v in
+    if 0 <= h then h else let s = narrow32 v in if 0 <= s then s else v
+
+-- | Negative, 0 or positive as `xs` is shorter than, as long as or longer than `ys`. It stops
+-- where the shorter ends, so a long key costs nothing extra beside many short ones.
+longer: forall a. List a -> List a -> I64
+longer xs ys = case xs of
+  Nil -> (case ys of
+    Nil -> 0
+    Cons _ _ -> -1)
+  Cons _ more -> case ys of
+    Nil -> 1
+    Cons _ rest -> longer more rest
+
+-- | The order of `a` and `b` read as unsigned numbers.
+unsigned-order: I64 -> I64 -> I64
+unsigned-order a b =
+  if eq-i64 a b then 0
+    else if (a < 0) == (b < 0) then (if a < b then -1 else 1)
+    else if b < 0 then -1
+    else 1
+
+-- | The order of `n` bytes of `s` from `i` and as many of the string `b`.
+order-string: Bytes -> I64 -> I64 -> Item -> I64
+order-string s i n b = case b of
+  Bin t j _ -> order-bytes s i t j n (nat-of n)
+  Text t j _ -> order-bytes s i t j n (nat-of n)
+  _ -> 0
+
+#[decreases(k)]
+order-bytes: Bytes -> I64 -> Bytes -> I64 -> I64 -> Nat -> I64
+order-bytes s i t j n k =
+  if k == 0 || n <= 0 then 0
+    else
+      let o = wrapping-sub-i64 (load-u8 s i) (load-u8 t j) in
+      if o == 0 then order-bytes s (wrapping-add-i64 i 1) t (wrapping-add-i64 j 1) (wrapping-sub-i64 n 1) (k - 1)
+        else o
+
+-- Sorting -------------------------------------------------------------------------
+
+key-order: Pair -> Pair -> I64
+key-order p q = order 256 p.pkey q.pkey
+
+-- | `ps` in the order of their keys.
+sort-entries: List Pair -> List Pair
+sort-entries ps = if ascending ps then ps else merge-rounds 64 (singles ps Nil)
+
+-- | Whether each key comes before the next, as in a map already written deterministically.
+ascending: List Pair -> Bool
+ascending ps = case ps of
+  Nil -> True
+  Cons p rest -> case rest of
+    Nil -> True
+    Cons q _ -> if key-order p q < 0 then ascending rest else False
+
+-- | Whether two neighbours have one key, in entries `sort-entries` gave.
+repeated: List Pair -> Bool
+repeated ps = case ps of
+  Nil -> False
+  Cons p rest -> case rest of
+    Nil -> False
+    Cons q _ -> if key-order p q == 0 then True else repeated rest
+
+singles: List Pair -> List (List Pair) -> List (List Pair)
+singles ps acc = case ps of
+  Nil -> acc
+  Cons p rest -> singles rest (Cons (Cons p Nil) acc)
+
+-- | Merge sorted runs in pairs until one is left. A round halves their number, rounding up, so
+-- 64 rounds are enough for any list memory holds.
+#[decreases(k)]
+merge-rounds: Nat -> List (List Pair) -> List Pair
+merge-rounds k runs = case runs of
+  Nil -> Nil
+  Cons r rest -> case rest of
+    Nil -> r
+    Cons _ _ -> if k == 0 then r else merge-rounds (k - 1) (merge-pairs runs Nil)
+
+merge-pairs: List (List Pair) -> List (List Pair) -> List (List Pair)
+merge-pairs runs acc = case runs of
+  Nil -> acc
+  Cons r rest -> case rest of
+    Nil -> Cons r acc
+    Cons s more -> merge-pairs more (Cons (merge r s Nil) acc)
+
+-- | Two sorted runs as one; `acc` is what is merged so far, last first.
+#[decreases(ps, qs)]
+merge: List Pair -> List Pair -> List Pair -> List Pair
+merge ps qs acc = case ps of
+  Nil -> onto acc qs
+  Cons p more -> case qs of
+    Nil -> onto acc ps
+    Cons q rest ->
+      if key-order p q <= 0 then merge more qs (Cons p acc) else merge ps rest (Cons q acc)
+
+-- | `acc` reversed, then `tail`.
+onto: List Pair -> List Pair -> List Pair
+onto acc tail = case acc of
+  Nil -> tail
+  Cons p rest -> onto rest (Cons p tail)
+
+count: forall a. List a -> I64 -> I64
+count xs n = case xs of
+  Nil -> n
+  Cons _ rest -> count rest (wrapping-add-i64 n 1)

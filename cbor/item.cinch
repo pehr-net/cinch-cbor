@@ -11,7 +11,8 @@ export from-i64, to-i64, text-item, bytes-item, bool-item, null-item
 -- has its 64 bits. `Bin src from n` and `Text src from n` are the `n` bytes of `src` from
 -- `from`, a span of the input when the item was decoded from one piece. `Simple` holds the
 -- value's number: 20 false, 21 true, 22 null, 23 undefined. `Float` holds the bits of the
--- binary64 value equal to the float, whatever width it came in.
+-- binary64 value equal to the float, whatever width it came in. A decoded map has its entries in
+-- the deterministic order of their keys.
 data Item
   | Uint I64
   | Nint I64
@@ -26,7 +27,14 @@ data Item
 -- | A map's key and its value.
 data Pair = { pkey: Item, pval: Item }
 
--- | Why bytes, or an item to encode, were refused.
+-- | Why bytes, or an item to encode, were refused, in four groups:
+--
+-- - `Truncated` to `BadSimple`: the bytes are not well-formed (RFC 8949, section 5.3 and
+--   Appendix F), and `well-formed` refuses them;
+-- - `BadUtf8` and `DuplicateKey`: well-formed, and not valid (section 5.3.1), so `well-formed`
+--   accepts them and `decode` does not;
+-- - `TooDeep`, `TooManyItems` and `TooLarge`: past a limit of the caller's, whatever else holds;
+-- - `NotDeterministic`: valid, and not the deterministic encoding (section 4.2.1).
 data CborError
   | Truncated
   | TrailingBytes

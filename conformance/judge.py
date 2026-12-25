@@ -17,8 +17,15 @@ The inputs, each with what is expected of it:
   values and lengths cbor2 encodes one by one; only the order of keys is worked out here, by
   sorting their encodings as bytes (section 4.2.1), since cbor2's canonical form keeps RFC 7049's
   order, shorter keys first.
+- `repeated-key` and `not-utf8`: generated items with one fault planted, a map key given twice in
+  two spellings or a byte that UTF-8 never has. Each is well-formed (section 5.3.1), so
+  `well-formed` must accept it and the others must refuse it by that fault's own number.
 - `damaged`: generated inputs with a byte changed, cut or added. `well-formed` must agree with
-  cbor2, but for the reasons in EXCUSED, which are counted.
+  cbor2 told to take any text and any key, and `decode` with cbor2 told to refuse both, but for
+  the differences `judge_damaged` names, which are counted.
+
+cbor2 interprets the tags it knows and refuses content that does not suit them; `second` has it
+hand every tag's content back as it is, which is all RFC 8949's section 5.3 asks of a decoder.
 
 A run is reproducible: the generator starts from a fixed seed. Nothing here is copied from cbor2.
 """
@@ -172,6 +179,29 @@ def damage(r, b):
     return bytes(b)
 
 
+def planted(r, fault):
+    """A generated item with `fault` in it, inside up to three arrays, maps or tags."""
+    if fault == 'repeated-key':
+        k, (_, other) = item(r, 1), item(r, 1)
+        entries = [k[0] + b'\x00', k[1] + b'\x01'] + ([other + b'\x02'] if other != k[1] else [])
+        r.shuffle(entries)
+        bad = wrap(r, 5, entries)
+    else:
+        text = 'az\u00fc\u6c34'.encode()
+        at = r.choice((0, 1, 2, 4, 7))  # between two characters, so the planted byte alone is at fault
+        body = text[:at] + bytes([r.choice((0x80, 0xBF, 0xC0, 0xC1, 0xF5, 0xFF))]) + text[at:]
+        bad = head(r, 3, len(body), True) + body
+    for _ in range(r.randrange(4)):
+        how = r.randrange(3)
+        if how == 0:
+            bad = wrap(r, 4, [item(r, 1)[0], bad])
+        elif how == 1:
+            bad = wrap(r, 5, [b'\x00' + bad] if r.random() < 0.5 else [bad + b'\x00'])
+        else:
+            bad = head(r, 6, r.choice(PLAIN_TAGS), True) + bad
+    return bad
+
+
 def cases(rfc, count):
     """(group, input, expected deterministic form or None) for every case."""
     for b in appendix_a(rfc):
@@ -182,6 +212,9 @@ def cases(rfc, count):
     for _ in range(count // 2):
         sloppy, short = item(r, 4)
         yield 'generated', sloppy, short
+    for _ in range(count // 20):
+        yield 'repeated-key', planted(r, 'repeated-key'), None
+        yield 'not-utf8', planted(r, 'not-utf8'), None
     small = 0
     while small < count - count // 2:
         sloppy, _ = item(r, 2)
@@ -192,35 +225,45 @@ def cases(rfc, count):
 
 # The second implementation -----------------------------------------------------------------------
 
-def second(b):
+def as_tag(number):
+    return lambda content, _immutable: cbor2.CBORTag(number, content)
+
+
+TAGS = {n: as_tag(n) for n in (*range(6), *range(21, 40), 43, 52, 54, 63, 64, 100, 258, 260, 261, 1004, 43000, 55799)}
+
+
+def second(b, **options):
     """cbor2 on `b`: (True, the value) when it is one whole item, else (False, its reason)."""
     f = io.BytesIO(b)
     try:
-        value = cbor2.CBORDecoder(f).decode()
+        value = cbor2.CBORDecoder(f, semantic_decoders=TAGS, **options).decode()
     except (cbor2.CBORError, ValueError, TypeError, OverflowError, ArithmeticError) as e:
         return False, f'{type(e).__name__}: {e}'
     rest = len(b) - f.tell()
     return (True, value) if rest == 0 else (False, 'bytes are left')
 
 
-# Why cbor2 refuses bytes that are well-formed: the content does not suit a tag it interprets, or a
-# text string is not UTF-8, which is a matter of validity (RFC 8949, section 5.3).
-EXCUSED = (('a tag\'s content', re.compile(r'semantic|datetime|date|decimal|bigfloat|fraction|rational|shar|string reference|namespace|regex|MIME|UUID|IP|tag|set|complex|bignum|hash', re.IGNORECASE)),
-           ('text not UTF-8', re.compile(r'text string|utf-?8', re.IGNORECASE)))
+NOT_UTF8, REPEATED_KEY = 9, 10
 
 
 def judge(group, b, want, answer):
-    """What is wrong with `answer`, or None, and the excuse taken, or None."""
+    """What is wrong with `answer`, or None, and the difference from cbor2 it shows, or None."""
     well, plain, strict, out = answer
     if group == 'appendix-f':
-        return (None if well and plain and strict else f'accepted: {well} {plain} {strict}'), None
-    if (strict == 0) != (plain == 0 and out == b):
-        return f'decode-deterministic says {strict}, and the form is {out.hex()}', None
-    if well and not plain:
-        return f'decode accepts what well-formed refuses with {well}', None
+        return (None if 1 <= well <= 8 and plain == strict == well else f'answers {well} {plain} {strict}'), None
+    if strict != (plain or (0 if out == b else 14)):
+        return f'decode-deterministic says {strict}, decode {plain}, and the form is {out.hex()}', None
+    if group in PLANTED:
+        return (None if (well, plain) == (0, PLANTED[group]) else f'{well} {plain}, want 0 {PLANTED[group]}'), None
+    # Validity is tested as the input is read, so a fault of it may come before one of form.
+    if plain not in ((well, NOT_UTF8, REPEATED_KEY) if well else (0, NOT_UTF8, REPEATED_KEY)):
+        return f'well-formed says {well}, decode {plain}', None
     if group == 'generated':
         return (None if (well, plain) == (0, 0) and out == want else f'{well} {plain} {out.hex()}, want {want.hex()}'), None
-    return judge_example(b, answer) if group == 'appendix-a' else judge_damaged(b, well)
+    return judge_example(b, answer) if group == 'appendix-a' else judge_damaged(b, well, plain)
+
+
+PLANTED = {'repeated-key': REPEATED_KEY, 'not-utf8': NOT_UTF8}
 
 
 def judge_example(b, answer):
@@ -232,15 +275,25 @@ def judge_example(b, answer):
     return (None if ok and repr(back) == repr(value) else f'{out.hex()} reads back as {back!r}, want {value!r}'), None
 
 
-def judge_damaged(b, well):
-    taken, value = second(b)
-    if (well == 0) == taken:
+def judge_damaged(b, well, plain):
+    taken, value = second(b, str_errors='replace')
+    if (well == 0) != taken:
+        return f'well-formed says {well}, cbor2 {value!r}', None
+    if well:
         return None, None
-    if well == 0:
-        for name, why in EXCUSED:
-            if why.search(value):
-                return None, name
-    return f'well-formed says {well}, cbor2 {value!r}', None
+    text, _ = second(b)
+    if (plain == NOT_UTF8) and text:
+        return 'decode says the text is not UTF-8, cbor2 takes it', None
+    if not text:
+        return (None if plain in {NOT_UTF8, REPEATED_KEY} else 'decode takes text cbor2 says is not UTF-8'), None
+    distinct, _ = second(b, allow_duplicate_keys=False)
+    if (plain == REPEATED_KEY) != distinct:
+        return None, None
+    # Python's equality is not the RFC's (section 5.6.1): it has 1, 1.0 and True as one key, and
+    # each NaN as another.
+    if distinct:
+        return (None, 'a NaN twice: one key to us, two to Python') if 'nan' in repr(value) else ('decode finds a key twice, cbor2 does not', None)
+    return None, 'two keys to us, one to Python'
 
 
 # Files ------------------------------------------------------------------------------------------
@@ -264,20 +317,20 @@ def main():
     count = int(Path(path + '.count').read_text(encoding='utf-8'))
     groups, faults = {}, []
     for (group, b, want), answer in zip(cases(rfc, count), answers(sys.argv[4]), strict=True):
-        g = groups.setdefault(group, {'cases': 0, 'passed': 0, 'accepted': 0, 'excused': {}})
-        fault, excuse = judge(group, b, want, answer)
+        g = groups.setdefault(group, {'cases': 0, 'passed': 0, 'accepted': 0, 'differences': {}})
+        fault, difference = judge(group, b, want, answer)
         g['cases'] += 1
         g['passed'] += fault is None
         g['accepted'] += answer[0] == 0
-        if excuse:
-            g['excused'][excuse] = g['excused'].get(excuse, 0) + 1
+        if difference:
+            g['differences'][difference] = g['differences'].get(difference, 0) + 1
         if fault:
             faults.append(f'{group} {b.hex()[:200]}: {fault[:300]}')
     result = {'_': 'DO NOT CHANGE - Autogenerated by conformance/judge.py. Run run.py conformance instead.',
               'judged_by': f'RFC 8949 and cbor2 {cbor2.__version__ if hasattr(cbor2, "__version__") else ""}'.strip(), 'seed': SEED, 'groups': groups, 'failures': faults[:50], 'failed': len(faults)}
     Path(sys.argv[5]).write_text(json.dumps(result, indent=1) + '\n', encoding='utf-8')
     for name, g in groups.items():
-        print(f'{name}: {g["passed"]} of {g["cases"]} passed, {g["accepted"]} accepted as well-formed, excused {g["excused"]}')
+        print(f'{name}: {g["passed"]} of {g["cases"]} passed, {g["accepted"]} accepted as well-formed, differences from cbor2 {g["differences"]}')
     print('\n'.join(faults[:20]))
     sys.exit(1 if faults else 0)
 

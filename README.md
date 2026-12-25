@@ -11,7 +11,7 @@ that writes the RFC's deterministic form.
 | Part | State |
 | --- | --- |
 | `decode`: one item, indefinite lengths included, with text checked as UTF-8 and a repeated key refused | Written |
-| `well-formed`: the check of Appendix C, building nothing | Written |
+| `well-formed`: whether the bytes are one well-formed item, building nothing | Written |
 | `encode`: the core deterministic encoding (section 4.2.1) | Written |
 | `decode-deterministic`: only bytes that are exactly what `encode` writes | Written |
 | Limits on depth (256 at most), items and input size | Written |
@@ -19,19 +19,49 @@ that writes the RFC's deterministic form.
 | Speed beside ciborium (Rust) and cbor2 | Next |
 | Diagnostic notation, what tags mean (dates, bignums), streaming, CDDL | Not planned |
 
+## Well-formed and valid
+
+The RFC keeps two questions apart (section 5.3), and so do the refusals (`cbor/item.cinch`):
+
+| Codes | Meaning | `well-formed` | `decode`, `validate` |
+| --- | --- | --- | --- |
+| 1 to 8 | The bytes are not well-formed | refuses | refuse |
+| 9, 10 | Well-formed and not valid: text that is not UTF-8, a key twice (section 5.3.1) | accepts | refuse |
+| 11 to 13 | Past a limit the caller set | refuses | refuse |
+| 14 | Valid, and not the deterministic encoding | not asked | only `decode-deterministic` refuses |
+
 ## Choices the RFC leaves open
 
 - **A repeated key is refused**, by `decode` and by `encode`. Keys are the same when their
   deterministic encodings are, so 1 and 1.0 are two keys.
-- **A NaN keeps its sign and payload**, in the shortest width that holds them; two different NaNs
-  are two items.
+- **A NaN keeps its sign and payload**, in the shortest width that holds them (section 4.2.2 leaves
+  this to the protocol). Two different NaNs are two items, with two encodings, and may be two keys
+  of one map. That is what lets the deterministic form be one encoding per item with no exception:
+  if every NaN became `f97e00`, inputs holding different NaNs would decode to items whose
+  encodings agree, and `decode-deterministic` would have to refuse all of them but one.
+- **A decoded map is in the order of its keys**, not the input's, which the RFC gives no meaning
+  (section 5.6).
 - **A tag's content is not looked at.** A bignum small enough for an integer stays a bignum.
 - **Keys sort by their encoded bytes**, as RFC 8949 has it, not shorter ones first, as RFC 7049's
   canonical form had it and cbor2's `canonical=True` still does.
 
+## Where cbor2 answers differently
+
+cbor2 6.1.5 is the second implementation. Its defaults differ from this library on purpose, and
+the judge sets options so that each question is asked alone:
+
+| Difference | What decides it | What the judge does |
+| --- | --- | --- |
+| cbor2 takes a repeated key by default | Section 5.6: such a map is not valid, and a decoder may refuse it | Asks with `allow_duplicate_keys=False` |
+| cbor2 has 1, 1.0 and true as one key, and two equal NaNs as two, which is Python's equality | Section 5.6.1: different types are different keys | Counts each case by name in the result |
+| cbor2 refuses a tag whose content does not suit it, such as a date that is a number | Section 5.3.2: tag validity is a matter apart, which this library does not look at | Has cbor2 hand tag content back as it is |
+| cbor2's `loads` leaves bytes after the item unread | Section 5.1 leaves it to the application; here they are refused (code 2) | Tests where cbor2 stopped |
+| cbor2's `canonical=True` sorts shorter keys first | Section 4.2.1 has the bytewise order; 4.2.3 describes the older one | Sorts the expected keys itself |
+
 ## Checks
 
-- `tests/`: each refusal and each limit at its edge, and every binary16 value there and back.
+- `tests/`: each refusal and each limit at its edge, every binary16 value there and back, and maps
+  made to be slow to sort: 200,000 keys in reverse, and keys nested in keys 255 deep.
 - `conformance/judge.py`: RFC 8949's Appendix A and Appendix F examples, read from the RFC's text,
   then generated inputs written in needlessly long forms, and damaged ones, beside cbor2, a
   second implementation sharing no code with this one.
@@ -40,10 +70,12 @@ that writes the RFC's deterministic form.
 
 ## Claims to prove
 
-Every access in bounds, no trap reachable, every recursion ending, and depth at most 256 whatever
-the input or the caller says (`proofs/parser-check.cinch`); and that a head's parts, an argument's
+Every access in bounds, no trap reachable, every recursion in `cbor/` ending, and depth at most 256
+whatever the input or the caller says (`proofs/parser-check.cinch`); and that a head's parts, an argument's
 bytes and a narrowed float give back what was written (`proofs/round-trip-check.cinch`), for one
-head or float at a time. That a whole item comes back is tested, not proved. `proofs/false/` holds
+head or float at a time. So the round trip is proved for heads and
+floats and tested for whole items. The claims assume the stack holds 257 levels of the decoder and
+the encoder; an export runs on its caller's stack. `proofs/false/` holds
 versions of each claim that must be refused.
 
 ## Licence

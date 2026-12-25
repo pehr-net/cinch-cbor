@@ -13,7 +13,7 @@ a negative number also means), and the most items to accept, negative for no lim
 ```python
 import cinch_cbor
 
-cinch_cbor.validate(data, 32, 10_000)                # raises when data is not one valid item
+cinch_cbor.validate(data, 32, 10_000)                # None, or raises when data is not one valid item
 cinch_cbor.check_deterministic(data, 32, 10_000)     # raises unless it is also in its one deterministic form
 same = cinch_cbor.to_deterministic(data, 32, 10_000) # that form, as bytes
 ```
@@ -27,7 +27,8 @@ cinch_cbor::validate(&data, 32, 10_000)?;
 let same: Vec<u8> = cinch_cbor::to_deterministic(&data, 32, 10_000)?;
 ```
 
-The same three functions, each giving `Result<Vec<u8>, Error>` with the same `code`.
+The same three functions with the same `code` in `Error`: `to_deterministic` gives
+`Result<Vec<u8>, Error>`, the other two `Result<(), Error>`.
 
 ## Codes
 
@@ -46,6 +47,9 @@ The same three functions, each giving `Result<Vec<u8>, Error>` with the same `co
 | 11 | nested deeper than the limit |
 | 12 | more items than the limit |
 | 14 | not the deterministic encoding |
+
+In the RFC's words, codes 1 to 8 mean the bytes are not *well-formed*, and 9 and 10 that they are
+well-formed but not *valid*. `validate` refuses both.
 
 ## The deterministic encoding
 

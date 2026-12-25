@@ -1,9 +1,10 @@
--- | Reading CBOR (RFC 8949): whether bytes are one well-formed item (`well-formed`, Appendix C's
--- check, building nothing), the item they hold (`decode`), and the item only when the bytes are
--- its deterministic encoding (`decode-deterministic`).
+-- | Reading CBOR (RFC 8949): whether bytes are one well-formed item (`well-formed`, building
+-- nothing), the item they hold when it is valid as well (`decode`), and the item only when the
+-- bytes are its deterministic encoding (`decode-deterministic`).
 --
--- Every pass goes through the input once, at the position cbor/state holds; the first refusal
--- stops it. A length is tested against the bytes left before anything is kept for it, and each
+-- A pass reads the input once, at the position cbor/state holds; the first refusal stops it.
+-- `decode` also sorts each map's entries as the map ends (cbor/order), so an item's maps are in
+-- the deterministic order of their keys, whatever order the input had. A length is tested against the bytes left before anything is kept for it, and each
 -- item of an array or a map takes a byte at least, so no claimed length makes a pass allocate
 -- more than the input could fill.
 
@@ -17,6 +18,7 @@ import cbor/access
 import cbor/encode
 import cbor/head
 import cbor/item
+import cbor/order
 import cbor/state
 
 export Limits (..), default-limits, decode, decode-deterministic, well-formed
@@ -132,8 +134,9 @@ seq b c n depth k acc =
             else if major == 5 then
               let _ = claim b c ai v 2 in
               let xs = seq b c (if ai == 31 then -1 else wrapping-add-i64 v v) (depth - 1) (fuel b c) Nil in
-              let ps = pairs c xs Nil in
-              let _ = if fine c && duplicate-key ps then refuse c DuplicateKey else () in
+              let read = pairs c xs Nil in
+              let ps = if fine c then sort-entries read else Nil in
+              let _ = if repeated ps then refuse c DuplicateKey else () in
               seq b c m depth (k - 1) (Cons (Map ps) acc)
             else if major == 6 then
               (case seq b c 1 (depth - 1) (fuel b c) Nil of
@@ -141,7 +144,8 @@ seq b c n depth k acc =
                 Cons y _ -> seq b c m depth (k - 1) (Cons (Tag v y) acc))
             else seq b c m depth (k - 1) (Cons (simple-item c ai v) acc)
 
--- | Refuse a definite count `v` of things of `each` bytes at least that the bytes left cannot hold.
+-- | Refuse a definite count `v` of things of `each` bytes at least that the bytes left cannot
+-- hold. So `821c`, an array of two with a reserved head and nothing after it, is `Truncated`.
 claim: Bytes -> Bytes -> I64 -> I64 -> I64 -> Unit
 claim b c ai v each =
   let left = left-in b c in

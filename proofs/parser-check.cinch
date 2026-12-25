@@ -1,6 +1,6 @@
 -- | The check of cinch-cbor's bounds, no-fault, terminates and bounded-resources claims
 -- (port.json "proofs"). Building it with Stage 3 checks every module of cbor/ whole: each byte
--- access's bound, each partial operation's evidence, each recursion's measure, and the depth
+-- access's bound, each partial operation's evidence, each measure of a recursion in cbor/, and the depth
 -- each level is entered with. Run, it decodes and encodes one item and exits 0 when the bytes
 -- come back.
 

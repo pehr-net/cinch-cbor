@@ -201,6 +201,37 @@ built = outcome "items built by hand"
   (Cons (expect-text "text not UTF-8" (encoded (Text (unhex "ff") 0 1)) (error-text BadUtf8))
   (Cons (expect-text "a span past its buffer" (encoded (Bin (unhex "ff") 0 2)) (error-text Truncated)) Nil))))))))
 
+-- | A map of `k` keys, `k - 1` down to 0, onto `acc`.
+#[decreases(k)]
+counting: Nat -> I64 -> List Pair -> List Pair
+counting k n acc =
+  if k == 0 then acc else counting (k - 1) (wrapping-add-i64 n 1) (Cons (Pair { pkey = Uint n, pval = Uint 0 }) acc)
+
+-- | `x` as a key of a map with one other key, `k` times over.
+#[decreases(k)]
+keys-in-keys: Nat -> Item -> Item
+keys-in-keys k x =
+  if k == 0 then x
+    else keys-in-keys (k - 1) (Map (Cons (Pair { pkey = x, pval = Uint 0 }) (Cons (Pair { pkey = Uint 0, pval = Uint 0 }) Nil)))
+
+-- | `x` encoded, decoded and encoded gives the first bytes again.
+stays: Item -> Option String
+stays x = case encode x of
+  Err e -> Some (error-text e)
+  Ok w -> case decode default-limits w of
+    Err e -> Some (error-text e)
+    Ok y -> case encode y of
+      Err e -> Some (error-text e)
+      Ok v -> if bytes/content-eq v w then None else Some "other bytes the second time"
+
+-- | Maps made to be slow or deep to sort: each ends in a moment, or the suite is seen to hang.
+-- A key's encoding made at every level would copy the 100000 bytes 255 times over 255 levels.
+hostile: Outcome
+hostile = outcome "large and nested maps"
+  (Cons (stays (Map (counting 200000 0 Nil)))
+  (Cons (expect-text "200001 keys, one twice" (encoded (Map (Cons (Pair { pkey = Uint 7, pval = null-item }) (counting 200000 0 Nil)))) (error-text DuplicateKey))
+  (Cons (stays (keys-in-keys 255 (Bin (bytes/new 100000) 0 100000))) Nil)))
+
 all-halves: Outcome
 all-halves = outcome "every binary16 value narrows to itself" (Cons (halves 0 65536) Nil)
 
@@ -212,4 +243,4 @@ halves h k =
     else Some (string/concat "binary16 bits " (i64-text h))
 
 cbor-tests: Unit -> List Outcome
-cbor-tests _ = list/append refusals (list/append forms (Cons limits (Cons built (Cons all-halves Nil))))
+cbor-tests _ = list/append refusals (list/append forms (Cons limits (Cons built (Cons hostile (Cons all-halves Nil)))))
