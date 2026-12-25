@@ -1,0 +1,126 @@
+{
+ "date": "2026-12-25T13:34:02-0600",
+ "port_commit": "c2efdd791",
+ "machine": "cinchb",
+ "opt": 2,
+ "compiler": {
+  "name": "Cinch Stage 3",
+  "upstream_rev": "dd48b48474aad47897522d8d913bd199ddaefb62",
+  "upstream_date": "2026-12-24",
+  "patches": [],
+  "tree_diff_sha256": null,
+  "stage3_sha256": "34daddd195625ed613a2c95cbb310ffd1e82a20e470bc2080ffb42f0abe835b3",
+  "driver_sha256": "2be93aa7868957d6b370bb8e2f9311badc6670afb3dcee47d9deba0e6349cd19",
+  "driver_key": "decb48720986a595",
+  "target": "x86_64-pc-linux-gnu",
+  "llvm": "Ubuntu clang version 21.1.8 (6ubuntu1)",
+  "os": "Ubuntu 26.04.1 LTS"
+ },
+ "claims": {
+  "parser/bounds": {
+   "claim": "every byte read and written in cbor/ is in bounds, over whatever input: each access carries the evidence its data/bytes precondition asks for",
+   "check": "proofs/parser-check.cinch",
+   "built": true,
+   "obligations": null,
+   "files": {
+    "cbor/access.cinch": "4d75694d1d12638a99a5b702fc3111176a231b1d",
+    "cbor/decode.cinch": "73a7c2478dcf4c1efb2b93db2f9718e5e7d9d26b",
+    "cbor/encode.cinch": "fe61ad87b455f00c26088fd26c16f161534fcd78",
+    "cbor/head.cinch": "53a02f12b4aceb268f7ced96ca0e650b038f9086",
+    "cbor/item.cinch": "8d3cc669cd1fda7df731173fe01354c854494e82",
+    "cbor/order.cinch": "50fb2d0f1a2f0db91dadba709403cc957628a096",
+    "cbor/state.cinch": "df855910e108b5a528c1dd013749cb5992b0decd",
+    "proofs/false/parser-bounds/byte-read.cinch": "f3a690ead3eb5e80d81ac8834f7e583b9f5af564",
+    "proofs/false/parser-bounds/state-write.cinch": "2f98c39ceb78fcc0ccc300ace78d02763b57babb",
+    "proofs/parser-check.cinch": "6d341b253a6bc40e58d61200b299e98a03f181d8"
+   },
+   "false": {
+    "proofs/false/parser-bounds/byte-read.cinch": "refused",
+    "proofs/false/parser-bounds/state-write.cinch": "refused"
+   },
+   "assumed": []
+  },
+  "parser/no-fault": {
+   "claim": "no trap is reachable from any input in cbor/; running out of memory or stack is outside the claim",
+   "check": "proofs/parser-check.cinch",
+   "built": true,
+   "obligations": null,
+   "files": {
+    "cbor/access.cinch": "4d75694d1d12638a99a5b702fc3111176a231b1d",
+    "cbor/decode.cinch": "73a7c2478dcf4c1efb2b93db2f9718e5e7d9d26b",
+    "cbor/encode.cinch": "fe61ad87b455f00c26088fd26c16f161534fcd78",
+    "cbor/head.cinch": "53a02f12b4aceb268f7ced96ca0e650b038f9086",
+    "cbor/item.cinch": "8d3cc669cd1fda7df731173fe01354c854494e82",
+    "cbor/order.cinch": "50fb2d0f1a2f0db91dadba709403cc957628a096",
+    "cbor/state.cinch": "df855910e108b5a528c1dd013749cb5992b0decd",
+    "proofs/false/parser-no-fault/length-to-nat.cinch": "a083fa499ffc7dbf39bdd6f789c440fc4f0084c9",
+    "proofs/parser-check.cinch": "6d341b253a6bc40e58d61200b299e98a03f181d8"
+   },
+   "false": {
+    "proofs/false/parser-no-fault/length-to-nat.cinch": "refused"
+   },
+   "assumed": []
+  },
+  "parser/terminates": {
+   "claim": "every recursion in cbor/ ends on every input, by a measure the checker proves; what the standard library's own functions do is outside the claim",
+   "check": "proofs/parser-check.cinch",
+   "built": true,
+   "obligations": null,
+   "files": {
+    "cbor/access.cinch": "4d75694d1d12638a99a5b702fc3111176a231b1d",
+    "cbor/decode.cinch": "73a7c2478dcf4c1efb2b93db2f9718e5e7d9d26b",
+    "cbor/encode.cinch": "fe61ad87b455f00c26088fd26c16f161534fcd78",
+    "cbor/head.cinch": "53a02f12b4aceb268f7ced96ca0e650b038f9086",
+    "cbor/item.cinch": "8d3cc669cd1fda7df731173fe01354c854494e82",
+    "cbor/order.cinch": "50fb2d0f1a2f0db91dadba709403cc957628a096",
+    "cbor/state.cinch": "df855910e108b5a528c1dd013749cb5992b0decd",
+    "proofs/false/parser-terminates/break-ignored.cinch": "c571eab7dfbc3f52e96d5b882e01c15ff3dd639b",
+    "proofs/false/parser-terminates/nested-level.cinch": "ff351877312d063be7ead0211b67e259d3464c21",
+    "proofs/parser-check.cinch": "6d341b253a6bc40e58d61200b299e98a03f181d8"
+   },
+   "false": {
+    "proofs/false/parser-terminates/break-ignored.cinch": "refused",
+    "proofs/false/parser-terminates/nested-level.cinch": "refused"
+   },
+   "assumed": []
+  },
+  "parser/bounded-resources": {
+   "claim": "nesting is bounded whatever the input or the caller says: the decoder is entered with at most 257 levels and the encoder and the key order with at most 256, each a precondition every call discharges",
+   "check": "proofs/parser-check.cinch",
+   "built": true,
+   "obligations": null,
+   "files": {
+    "cbor/decode.cinch": "73a7c2478dcf4c1efb2b93db2f9718e5e7d9d26b",
+    "cbor/encode.cinch": "fe61ad87b455f00c26088fd26c16f161534fcd78",
+    "cbor/order.cinch": "50fb2d0f1a2f0db91dadba709403cc957628a096",
+    "proofs/false/parser-bounded-resources/depth-from-caller.cinch": "6c64b80ea951f719741083d80d023b14bf31c0f3",
+    "proofs/parser-check.cinch": "6d341b253a6bc40e58d61200b299e98a03f181d8"
+   },
+   "false": {
+    "proofs/false/parser-bounded-resources/depth-from-caller.cinch": "refused"
+   },
+   "assumed": []
+  },
+  "parser/round-trip": {
+   "claim": "a head's first byte gives back its major type and its additional information, an argument put together from its big-endian bytes is the argument, and a float written narrow widens to the bits it had",
+   "check": "proofs/round-trip-check.cinch",
+   "built": false,
+   "obligations": null,
+   "files": {
+    "cbor/head.cinch": "53a02f12b4aceb268f7ced96ca0e650b038f9086",
+    "proofs/false/parser-round-trip/info-of-32.cinch": "4d055c4d60fbdfeba91dc99dd59acdf5b35d6da5",
+    "proofs/false/parser-round-trip/two-bytes-any.cinch": "23288abaf750f60b8c5fcc2a765e6b70db1da918",
+    "proofs/round-trip-check.cinch": "2dea97ed686b20e8c06cca129fc99748f4fe86bd"
+   },
+   "false": {
+    "proofs/false/parser-round-trip/info-of-32.cinch": "refused",
+    "proofs/false/parser-round-trip/two-bytes-any.cinch": "refused"
+   },
+   "tail": [
+    "entry frontend: resident in 3.10 s",
+    "cinch-project: the entry did not compile:",
+    "bootstrap.check:46:27: tactic `bv_decide` could not prove `(fn:cbor/head.widen16 (fn:cbor/head.narrow16 v)) == v`: bv_decide could not produce an independently checked certificate for this actual Core goal: actual Core/primitive projection declined"
+   ]
+  }
+ }
+}

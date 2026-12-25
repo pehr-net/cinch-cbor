@@ -12,8 +12,13 @@ give the same right answers from both, with no memory leaked (`conformance/route
 Four inputs of 500,000 bytes or more are among them, called on a 2 MiB stack. cbor2 confirmed the expected answers,
 except where a limit or a rule of this library's own decides. Neither package is published.
 
-The comparison with the RFC's own examples and with cbor2 on generated inputs (Checks, below) has not run, no claim is
-proved, and nothing has been timed.
+Plain Stage 3 proves three of the five claims in `port.json`: reads and writes stay in bounds, no input reaches a trap
+(short of running out of memory or stack), and every loop ends. A fourth is proved in part: nesting is bounded, while
+that memory grows no faster than the input is not proved. The fifth, that a head reads back as it was written, is not proved: its check
+does not build yet (`proofs/result.json`). All eight programs that break a claim on purpose are refused.
+
+The comparison with the RFC's own examples and with cbor2 on generated inputs (Checks, below) has not run, and nothing
+has been timed.
 
 ## What it does
 
@@ -84,8 +89,8 @@ the judge sets options so that each question is asked alone:
 Every access in bounds, no trap reachable, every recursion in `cbor/` ending, and depth at most 256
 whatever the input or the caller says (`proofs/parser-check.cinch`); and that a head's parts, an argument's
 bytes and a narrowed float give back what was written (`proofs/round-trip-check.cinch`), for one
-head or float at a time. So the round trip is proved for heads and
-floats and tested for whole items. The claims assume the stack holds 257 levels of the decoder and
+head or float at a time. Once that
+second check builds, the round trip is proved for heads and floats; today it is only tested, for whole items. The claims assume the stack holds 257 levels of the decoder and
 the encoder; an export runs on its caller's stack. `proofs/false/` holds
 versions of each claim that must be refused.
 
